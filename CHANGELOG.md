@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 (2026-11-06)
+
+新增 AI 产出可理解性规范——瓶颈从"生产"转向"理解"，交付物必须为人看懂而优化（源自 Karpathy "理解瓶颈" 观点）：
+
+- 新增 `templates/standards/ai-output-understandability.md`：受控语言规则（80% 即可）、分层表达（文字→Mermaid→HTML，够用即停）、置信度四档声明（已验证/静态分析/未验证/推测）、阶段3 自述卡点、任务级一行记录格式、walkthrough.md 骨架
+- `phase-config.json` 与两套预设的 `pipeline.phases` 每阶段新增 `reminder` 字段（可理解性要求一行精简版）
+- `phase-reminder.js` 输出 reminder 字段：每次用户输入时注入"理解优先：…"提醒，未配置时行为不变（向后兼容）
+- `validate-setup.js` 必需文件新增 `.claude/standards/ai-output-understandability.md`
+- SKILL.md：CLAUDE.md 模板新增"AI 产出可理解性规范"章节与各阶段"可理解性要求"行；OpenSpec 产出新增 `walkthrough.md`（阶段5 面向人的交付说明）；全局强制规则新增第 14 条"理解优先"；步骤6 复制清单与验证清单同步
+- 测试新增 3 条：reminder 字段注入/未配置不注入、缺少可理解性规范报 missing
+
 ## 2.0.9 (2026-08-15)
 
 - 新增 `templates/standards/errors.md` 通用错误码规范模板：领域异常 + 统一错误码 + 全局处理器，含号段分配原则、反模式与实测可用的死码检测脚本

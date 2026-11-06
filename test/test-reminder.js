@@ -115,6 +115,27 @@ test("无 phase-config.json 应输出有效JSON不崩溃", () => {
   assert.ok(result.additionalContext, "无配置时也应该有 additionalContext");
 });
 
+test("配置了 reminder 的阶段应输出理解优先提醒", () => {
+  const config = makeStateConfig(3);
+  // 在阶段3配置中加入 reminder 字段
+  const parsed = JSON.parse(config[".claude/phase-config.json"]);
+  parsed.pipeline.phases["3"].reminder = "全部 DONE 前必须输出：三句话说明做了什么 + 哪里最没把握/未验证";
+  config[".claude/phase-config.json"] = JSON.stringify(parsed);
+  const dir = createFixture("reminder-legibility", config);
+  const result = runReminder(dir);
+  assert.ok(result.additionalContext.includes("理解优先："), "应该包含'理解优先：'前缀");
+  assert.ok(
+    result.additionalContext.includes("哪里最没把握"),
+    "应该包含 reminder 字段文本"
+  );
+});
+
+test("未配置 reminder 的阶段不应输出理解优先提醒", () => {
+  const dir = createFixture("reminder-no-legibility", makeStateConfig(1));
+  const result = runReminder(dir);
+  assert.ok(!result.additionalContext.includes("理解优先"), "没有 reminder 字段时不应输出理解优先");
+});
+
 cleanAllFixtures();
 
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);

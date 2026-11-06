@@ -37,7 +37,8 @@ opsx-workflow/                           # 插件根目录
 │   ├── settings.local.json             # 权限白名单模板
 │   └── standards/                       # 架构约束模板
 │       ├── ddd.md                      # DDD 领域驱动设计约束
-│       └── existing-project-guide.md   # 现有项目分析指南
+│       ├── existing-project-guide.md   # 现有项目分析指南
+│       └── ai-output-understandability.md  # AI 产出可理解性规范
 │   └── presets/
 │       ├── full.json                   # 完整版预设
 │       └── minimal.json                # 最小化预设
@@ -81,7 +82,8 @@ openspec/changes/<change-name>/
 ├── proposal.md      ← 阶段1：需求澄清
 ├── design.md        ← 阶段2：架构设计（OpenSpec 原有）
 ├── tasks.md         ← 阶段2：任务规划
-└── qa_report.md     ← 阶段4：质量门禁
+├── qa_report.md     ← 阶段4：质量门禁
+└── walkthrough.md   ← 阶段5：面向人的交付说明
 ```
 
 ## 自动执行步骤
@@ -138,6 +140,7 @@ openspec/changes/<change-name>/
 ### 6. 复制非 hook 模板
 
 - `${CLAUDE_PLUGIN_ROOT}/templates/karpathy.md` → `<项目>/.claude/karpathy.md`
+- `${CLAUDE_PLUGIN_ROOT}/templates/standards/ai-output-understandability.md` → `<项目>/.claude/standards/ai-output-understandability.md`
 - `${CLAUDE_PLUGIN_ROOT}/templates/settings.local.json` → `<项目>/.claude/settings.local.json`
 - full 预设时：`${CLAUDE_PLUGIN_ROOT}/scripts/check-gstack.sh` → `<项目>/.claude/hooks/check-gstack.sh`
 
@@ -178,6 +181,17 @@ openspec/changes/<change-name>/
 
 @.claude/karpathy.md
 
+## AI 产出可理解性规范
+
+@.claude/standards/ai-output-understandability.md
+
+核心要求：AI 不仅要完成任务，还必须让交付结果可理解、可验证、可追溯。
+- 简单任务使用简洁文字说明；复杂逻辑优先使用 Mermaid 图。
+- 只有当文字和静态图不足以解释问题时，才生成临时 HTML 交互式演示。
+- 必须区分已实际验证、静态分析、未验证和推测内容。
+- 不得虚构测试结果；必须披露重要不确定性、遗留风险和需要人工判断的事项。
+- AI 自我审查不能替代人工验收。
+
 ## 架构约束
 @.claude/standards/[ddd.md | architecture.md]
 
@@ -193,6 +207,7 @@ openspec/changes/<change-name>/
 - **产出**：`openspec/changes/<name>/proposal.md`
 - **活动**：通过 OpenSpec 创建 change → 澄清需求 → 编写 proposal → 用户确认后标记 `STATUS: APPROVED`
 - **原则**：先思考再编码 — 不确定就问，不假设需求
+- **可理解性要求**：proposal.md 必须包含需求白话解释、需求边界、明确需求与 AI 推断的区分、待确认问题及验收示例。
 - **约束**：禁止编码，禁止编辑源码
 
 ### 阶段 2：架构与规划
@@ -202,6 +217,7 @@ openspec/changes/<change-name>/
   2. Superpowers brainstorming：用苏格拉底式提问澄清设计中的模糊点
   3. 任务规划（写入 tasks.md）：拆分为可独立 TDD 的任务，每个任务包含明确的验收标准
 - **原则**：简单优先 — 不做过早抽象，先有可运行的架构再迭代
+- **可理解性要求**：design.md 按需包含架构图、核心流程图、数据流、关键决策依据和架构风险；tasks.md 每项任务必须有清晰目标、验收标准和验证方式。
 - **约束**：禁止编码，禁止编辑源码。用户确认后标记 `STATUS: IN_PROGRESS`
 
 ### 阶段 3：编码执行（TDD 严格模式）
@@ -211,6 +227,7 @@ openspec/changes/<change-name>/
   2. **Green**：写最小实现让测试通过（简单优先）
   3. **Refactor**：消除重复、改善命名、保持简洁（外科手术式变更）
 - **原则**：简单优先、外科手术式变更、目标驱动
+- **可理解性要求**：勾掉任务时在 tasks.md 补一行实际变更记录；全部任务完成前必须输出自述——三句话说明做了什么 + 哪里最没把握/未验证。复杂逻辑按需配图。
 - **约束**：全部任务完成 → `STATUS: DONE`，进入质量门禁
 
 ### 阶段 4：质量门禁（GStack 驱动）
@@ -221,16 +238,18 @@ openspec/changes/<change-name>/
   - `/cso` — 安全合规审计
   - `/health` — 代码健康度检查
   - `/investigate` — 问题定位分析
+- **可理解性要求**：qa_report.md 必须区分实际执行结果、静态分析和未验证事项，并记录需求一致性、架构一致性、测试真实性、风险披露及人工审查事项。
 - **原则**：目标驱动 — 通过全部检查 → `RESULT: PASS`，否则 `RESULT: FAIL` 返回阶段 3
 - **约束**：QA FAIL 禁止提交，必须返回阶段 3 修复后重新检查
 
 ### 阶段 5：提交归档（GStack 驱动）
-- **产出**：git commit + 文档更新 + 归档
+- **产出**：git commit + `walkthrough.md` + 文档更新 + 归档
 - **活动**：使用 GStack Skill 完成收尾：
   - `/ship` — 代码提交、分支处理、PR 创建
   - `/document-release` — 项目文档更新与发布说明
   - `/checkpoint` — 开发进度存档与恢复
 - **原则**：外科手术式变更 — 提交信息精确描述变更，不混入无关修改
+- **可理解性要求**：生成 `walkthrough.md`，面向接手开发人员和技术负责人说明变更概述、系统变化、关键实现、验证结果、遗留问题及人工确认事项。commit message 必须人能一遍读懂。
 - **约束**：归档后 change 移入 `archive/` 目录
 - **提交规范**：所有 git commit 末尾加 `Co-Authored-By: <用户名> via Claude Code`
 
@@ -251,6 +270,7 @@ openspec/changes/<change-name>/
 - **产出**：`openspec/changes/<name>/proposal.md`
 - **活动**：通过 OpenSpec 创建 change → 澄清需求 → 编写 proposal → 用户确认后标记 `STATUS: APPROVED`
 - **原则**：先思考再编码 — 不确定就问，不假设需求
+- **可理解性要求**：proposal.md 必须包含需求白话解释、需求边界、明确需求与 AI 推断的区分、待确认问题及验收示例。
 - **约束**：禁止编码，禁止编辑源码
 
 ### 阶段 2：架构与规划
@@ -263,6 +283,7 @@ openspec/changes/<change-name>/
   2. **Superpowers brainstorming**：用苏格拉底式提问澄清设计中的模糊点
   3. **任务规划**（写入 tasks.md）：拆分为可独立 TDD 的任务，每个任务包含明确的验收标准
 - **原则**：简单优先 — 不做过早抽象，先有可运行的架构再迭代
+- **可理解性要求**：design.md 按需包含架构图、核心流程图、数据流、关键决策依据和架构风险；tasks.md 每项任务必须有清晰目标、验收标准和验证方式。
 - **约束**：禁止编码，禁止编辑源码。用户确认后标记 `STATUS: IN_PROGRESS`
 
 ### 阶段 3：编码执行（TDD 严格模式）
@@ -276,6 +297,7 @@ openspec/changes/<change-name>/
   - 简单优先：200 行能改成 50 行就改
   - 外科手术式变更：只改与任务相关的代码，不重构无关部分
   - 目标驱动：每个任务必须通过全部测试才算完成
+- **可理解性要求**：勾掉任务时在 tasks.md 补一行实际变更记录；全部任务完成前必须输出自述——三句话说明做了什么 + 哪里最没把握/未验证。复杂逻辑按需配图。
 - **约束**：全部任务完成 → `STATUS: DONE`，进入质量门禁
 
 ### 阶段 4：质量门禁（GStack 驱动）
@@ -287,17 +309,19 @@ openspec/changes/<change-name>/
   - `/cso` — 安全合规审计
   - `/health` — 代码健康度检查
   - `/investigate` — 问题定位分析
+- **可理解性要求**：qa_report.md 必须区分实际执行结果、静态分析和未验证事项，并记录需求一致性、架构一致性、测试真实性、风险披露及人工审查事项。
 - **原则**：目标驱动 — 通过全部检查 → `RESULT: PASS`，否则 `RESULT: FAIL` 返回阶段 3
 - **约束**：QA FAIL 禁止提交，必须返回阶段 3 修复后重新检查
 
 ### 阶段 5：提交归档（GStack 驱动）
 
-- **产出**：git commit + 文档更新 + 归档
+- **产出**：git commit + `walkthrough.md` + 文档更新 + 归档
 - **活动**：使用 GStack Skill 完成收尾：
   - `/ship` — 代码提交、分支处理、PR 创建
   - `/document-release` — 项目文档更新与发布说明
   - `/checkpoint` — 开发进度存档与恢复
 - **原则**：外科手术式变更 — 提交信息精确描述变更，不混入无关修改
+- **可理解性要求**：生成 `walkthrough.md`，面向接手开发人员和技术负责人说明变更概述、系统变化、关键实现、验证结果、遗留问题及人工确认事项。commit message 必须人能一遍读懂。
 - **约束**：归档后 change 移入 `archive/` 目录
 - **提交规范**：所有 git commit 末尾加 `Co-Authored-By: <用户名> via Claude Code`
 
@@ -330,6 +354,7 @@ openspec/changes/<change-name>/
 11. QA FAIL 禁止强行归档，返回阶段3修复
 12. 配置驱动优于硬编码，预设优于从零搭建
 13. Git 提交信息规范：末尾加 `Co-Authored-By: <用户名> via Claude Code`（用户名从项目 CLAUDE.md 的开发者字段读取）
+14. **理解优先**：AI 产出为人理解而优化。关键结论必须标注置信度（已验证/静态分析/未验证/推测），未验证和推测事项必须点名交人工判断，不得虚构测试结果
 
 ## 验证清单
 
@@ -340,6 +365,7 @@ openspec/changes/<change-name>/
 - [ ] detection.strategy 已选择且有对应子配置
 - [ ] source_patterns 与项目源码路径匹配
 - [ ] .claude/karpathy.md 存在
+- [ ] .claude/standards/ai-output-understandability.md 存在
 - [ ] .claude/settings.local.json 存在且包含 permissions
 - [ ] 项目根目录 CLAUDE.md 引用了 phase-config.json
 - [ ] .claude/standards/ 包含编码规范

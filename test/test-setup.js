@@ -46,6 +46,7 @@ test("完整项目应通过验证", () => {
     ".claude/karpathy.md": "# test",
     ".claude/settings.local.json": JSON.stringify({ permissions: {} }),
     ".claude/standards/test.md": "# test",
+    ".claude/standards/ai-output-understandability.md": "# test",
   });
   const output = execSync(`node "${SCRIPTS_DIR}/validate-setup.js" "${dir}"`, {
     encoding: "utf-8",
@@ -53,6 +54,25 @@ test("完整项目应通过验证", () => {
   const result = JSON.parse(output);
   assert.ok(result.valid, `完整项目应该 valid=true, missing: ${JSON.stringify(result.missing)}`);
   assert.equal(result.missing.length, 0, "不应该有缺失文件");
+});
+
+test("缺少可理解性规范应报 missing", () => {
+  const dir = createFixture("no-understandability", {
+    ".claude/phase-config.json": JSON.stringify({ version: 1, pipeline: { phases: {} }, detection: { strategy: "state-file" } }),
+    "CLAUDE.md": "# test",
+    ".claude/karpathy.md": "# test",
+    ".claude/settings.local.json": JSON.stringify({ permissions: {} }),
+    ".claude/standards/test.md": "# test",
+  });
+  const output = execSync(`node "${SCRIPTS_DIR}/validate-setup.js" "${dir}"`, {
+    encoding: "utf-8",
+  });
+  const result = JSON.parse(output);
+  assert.ok(!result.valid, "缺少规范时应该 valid=false");
+  assert.ok(
+    result.missing.includes(".claude/standards/ai-output-understandability.md"),
+    "missing 应包含可理解性规范文件"
+  );
 });
 
 console.log("\n=== 测试 detect-project-phase.js ===\n");

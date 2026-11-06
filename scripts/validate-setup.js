@@ -19,6 +19,7 @@ const REQUIRED_FILES = [
   ".claude/phase-config.json",
   ".claude/karpathy.md",
   ".claude/settings.local.json",
+  ".claude/standards/ai-output-understandability.md",
 ];
 
 const REQUIRED_DIRS = [

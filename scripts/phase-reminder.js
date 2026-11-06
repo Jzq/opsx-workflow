@@ -71,6 +71,11 @@ function main() {
     context += `\nQA 未通过，必须返回编码阶段修复问题后再重新执行质量门禁。\n`;
   }
 
+  // 阶段可理解性提醒（配置驱动可选字段，规范见 templates/standards/ai-output-understandability.md）
+  if (phaseConf.reminder) {
+    context += `\n理解优先：${phaseConf.reminder}\n`;
+  }
+
   // Superpowers 提示
   const superpowers = phaseConf.superpowers;
   if (superpowers !== undefined) {

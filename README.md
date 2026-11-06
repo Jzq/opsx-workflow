@@ -20,6 +20,7 @@ Once installed, the plugin automatically:
 
 - **Guards tool usage** by development phase (blocks source editing in planning, blocks commits when QA fails, etc.)
 - **Injects phase context** on every prompt so the agent knows what's allowed
+- **Injects legibility reminders** with each phase (controlled language, confidence labels, a "what I did / what I'm least sure of" self-report before DONE)
 - **Validates environment** on session start (checks for required tools)
 - **Intercepts dangerous commands** (rm -rf /, force push to main, DROP TABLE, etc.)
 

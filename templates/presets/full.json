@@ -4,11 +4,11 @@
 
   "pipeline": {
     "phases": {
-      "1": { "name": "需求澄清", "description": "需求澄清与方案设计", "superpowers": false },
-      "2": { "name": "任务规划", "description": "任务规划与确认", "superpowers": false },
-      "3": { "name": "编码执行", "description": "编码执行与迭代", "superpowers": true },
-      "4": { "name": "质量门禁", "description": "质量门禁校验", "superpowers": true },
-      "5": { "name": "提交归档", "description": "提交归档与清理", "superpowers": true }
+      "1": { "name": "需求澄清", "description": "需求澄清与方案设计", "superpowers": false, "reminder": "proposal.md 用白话写清需求边界；用户原话与 AI 推断分开列出；待确认问题单独成节" },
+      "2": { "name": "任务规划", "description": "任务规划与确认", "superpowers": false, "reminder": "design.md 先结论后细节，架构图/流程图按需；tasks.md 每任务有验收标准和验证方式" },
+      "3": { "name": "编码执行", "description": "编码执行与迭代", "superpowers": true, "reminder": "勾任务时补一行实际变更；全部 DONE 前必须输出：三句话说明做了什么 + 哪里最没把握/未验证" },
+      "4": { "name": "质量门禁", "description": "质量门禁校验", "superpowers": true, "reminder": "qa_report.md 末尾加置信度声明：已验证/静态分析/未验证/推测 分档列出，不得虚构测试结果" },
+      "5": { "name": "提交归档", "description": "提交归档与清理", "superpowers": true, "reminder": "生成 walkthrough.md（变更概述/系统变化/验证结果/遗留问题）；commit message 必须人能一遍读懂" }
     }
   },
 

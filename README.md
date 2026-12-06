@@ -15,10 +15,10 @@ node bin/opsx-workflow install claude /path/to/project
 
 Both install the project skill `opsx-workflow`. Invoke `$opsx-workflow` in Codex or `/opsx-workflow` in Claude Code. After installing, invoke the skill and say "initialize the project": a new project first confirms the tech stack and then writes the tech-stack spec and project handbook; an existing project is read from its code. For a Claude Code project that does not use OpenSpec, append `--preset minimal`.
 
-- Codex: the skill is copied to `.agents/skills/opsx-workflow/`, `AGENTS.md`, `.agents/standards/`, and `.codex/phase-config.json` are created or completed, and the phase guards are registered in `.codex/hooks.json`. Hooks run once the project is trusted in Codex; review them in `/hooks`. A project shared with Claude keeps `.claude/phase-config.json`.
+- Codex: the skill is copied to `.agents/skills/opsx-workflow/`, `AGENTS.md`, `.codex/standards/`, and `.codex/phase-config.json` are created or completed, and the phase guards are registered in `.codex/hooks.json`. Hooks run once the project is trusted in Codex; review them in `/hooks`. Each host reads its own phase configuration when both are present.
 - Claude Code: config, standards, and the project skill are written under `.claude/`. Automatic hooks come from the plugin below.
 
-Running it again only adds missing files and keeps existing rules, hooks, and hand-maintained content.
+Running it again fills missing files and refreshes unmodified bundled skill files from 2.2.0. The generated handbook includes the project overview, coding principles, standards index, output requirements, task sizing, five phases, architecture, project information, and verification commands.
 
 ## Plugin installation
 
@@ -39,7 +39,7 @@ codex plugin marketplace add Jzq/jzq-marketplace
 codex plugin add dev-flow@jzq-marketplace
 ```
 
-Both hosts share `hooks/hooks.json`. Codex loads the Codex skill through `.codex-plugin/plugin.json`; plugin hooks run after they are trusted.
+Claude loads `hooks/hooks.json`; Codex loads `hooks/codex.json`. Codex loads the Codex skill through `.codex-plugin/plugin.json`; plugin hooks run after they are trusted.
 
 ## What It Does
 
@@ -78,12 +78,12 @@ The plugin will generate `phase-config.json` and project-specific files. Hooks a
 
 Pick one of two installations:
 
-- **Plugin** (commands above): invoke `$dev-flow:opsx-workflow`. The skill writes `AGENTS.md`, `.agents/standards/`, and `.codex/phase-config.json` for the project; the guards come from the plugin hooks and are trusted once in `/hooks`.
+- **Plugin** (commands above): invoke `$dev-flow:opsx-workflow`. The skill writes `AGENTS.md`, `.codex/standards/`, and `.codex/phase-config.json` for the project; the guards come from the plugin hooks and are trusted once in `/hooks`.
 - **Standalone skill**: run `node bin/opsx-workflow install codex <project>`, or copy the [Codex skill folder](.agents/skills/opsx-workflow/SKILL.md) into the target repository's `.agents/skills/` and invoke `$opsx-workflow`. The guards are registered in the project's `.codex/hooks.json`, travel with the repository, and run once the project is trusted.
 
 Both work for instruction-driven projects. The Codex sandbox keeps `.agents/` and `.codex/` read-only: the CLI install runs from a terminal, and when Codex runs the skill initialization itself you approve its writes to these two directories. Codex hook commands use a Unix shell and switch to the git root before running; Windows and operations started from a subdirectory of a non-git project are not covered.
 
-For existing Claude projects, invoke the Claude skill to merge workflow updates. CLI initialization only adds missing files. When sharing a worktree across OpenSpec changes, set `OPSX_CHANGE` to the active change name.
+For existing Claude projects, invoke the Claude skill to merge workflow updates. After installing the base files, generate the handbook using the project facts. When sharing a worktree across OpenSpec changes, set `OPSX_CHANGE` to the active change name.
 
 ## Five Phases
 
@@ -107,7 +107,7 @@ For existing Claude projects, invoke the Claude skill to merge workflow updates.
 opsx-workflow/
 ├── .claude-plugin/plugin.json    # Claude Code plugin manifest
 ├── .codex-plugin/plugin.json     # Codex plugin manifest
-├── hooks/hooks.json              # Hook registration shared by both hosts
+├── hooks/hooks.json              # Claude hook registration
 ├── skills/opsx-workflow/SKILL.md # Claude Code skill
 ├── .agents/skills/opsx-workflow/ # Codex skill (scripts, references, codex-hooks.json)
 ├── scripts/                      # Hook scripts + utilities

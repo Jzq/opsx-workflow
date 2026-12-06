@@ -11,18 +11,20 @@
 const fs = require("fs");
 const path = require("path");
 
-// Claude Code 读 .claude/，Codex 读 .codex/；两者并存时以 .claude 为准。
+// Claude Code 读 .claude/，Codex 读 .codex/；两端共存时按 hook 的宿主选择，旧项目仅有一份时仍可读取。
 const CONFIG_PATHS = [".claude/phase-config.json", ".codex/phase-config.json"];
 
 /**
  * 返回项目实际使用的配置路径（不存在时回退到首个候选）
  */
 function findConfig(projectDir) {
-  for (const file of CONFIG_PATHS) {
+  const codex = process.env.OPSX_HOST === "codex" || __dirname.endsWith(path.join(".agents", "skills", "opsx-workflow", "scripts"));
+  const candidates = codex ? [...CONFIG_PATHS].reverse() : CONFIG_PATHS;
+  for (const file of candidates) {
     const fullPath = path.join(projectDir, file);
     if (fs.existsSync(fullPath)) return fullPath;
   }
-  return path.join(projectDir, CONFIG_PATHS[0]);
+  return path.join(projectDir, candidates[0]);
 }
 
 // 进程内配置缓存，避免同一 hook 调用中重复读取文件

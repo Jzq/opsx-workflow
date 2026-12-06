@@ -1,5 +1,5 @@
 {
-  "_comment": "OpenSpec + GStack 完整预设 -- 复制为 .claude/phase-config.json 使用",
+  "_comment": "OpenSpec + GStack 完整预设 -- 复制为 .codex/phase-config.json 使用",
   "version": 1,
 
   "pipeline": {
@@ -79,14 +79,13 @@
     "checks": [
       { "name": "Node.js", "type": "command", "command": "node --version", "required": true },
       { "name": "Python", "type": "command", "command": "python3 --version", "required": false },
-      { "name": "GStack", "type": "file_exists", "path": "~/.claude/skills/gstack/VERSION", "required": false },
+      { "name": "GStack", "type": "file_exists", "path": "~/.agents/skills/gstack/VERSION", "required": false },
       { "name": "OpenSpec", "type": "file_exists", "path": "openspec/config.yaml", "required": false }
     ]
   },
 
   "skill_routing": {
-    "enabled": true,
-    "check_script": ".claude/hooks/check-gstack.sh",
+    "enabled": false,
     "routes": [
       { "scenario": "功能测试、缺陷挖掘", "skill": "/qa", "phases": [4] },
       { "scenario": "代码规范性审查", "skill": "/review", "phases": [4] },

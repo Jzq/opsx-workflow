@@ -15,10 +15,10 @@ node bin/opsx-workflow install claude /path/to/project
 
 两端的项目技能都叫 `opsx-workflow`。在 Codex 中使用 `$opsx-workflow`，在 Claude Code 中使用 `/opsx-workflow`。安装后调用技能并说“初始化项目”：新项目先确认技术栈，再生成技术栈规范和项目手册；已有项目直接从代码识别。Claude Code 项目不用 OpenSpec 时，在命令末尾加 `--preset minimal`。
 
-- Codex：技能复制到 `.agents/skills/opsx-workflow/`，生成或补全 `AGENTS.md`、`.agents/standards/` 和 `.codex/phase-config.json`，并把阶段守卫登记到 `.codex/hooks.json`。项目在 Codex 中受信任后 hooks 才运行，可在 `/hooks` 中审核。与 Claude 共用的项目沿用 `.claude/phase-config.json`。
+- Codex：技能复制到 `.agents/skills/opsx-workflow/`，生成或补全 `AGENTS.md`、`.codex/standards/` 和 `.codex/phase-config.json`，并把阶段守卫登记到 `.codex/hooks.json`。项目在 Codex 中受信任后 hooks 才运行，可在 `/hooks` 中审核。两端共存时分别读取各自的阶段配置。
 - Claude Code：写入 `.claude/` 下的配置、规范和项目技能。自动 hooks 由下方插件提供。
 
-重复执行只补缺失文件，保留项目已有规则、hooks 和人工维护的内容。
+再次安装会补齐缺失文件，升级 2.2.0 原样分发的技能文件，保留项目定制。完成技能初始化后，根手册包含项目概述、编码原则、规范索引、产出可理解性、流程分级、完整五阶段、架构约束、项目信息和 Health Stack。
 
 ## 插件安装
 
@@ -39,7 +39,7 @@ codex plugin marketplace add Jzq/jzq-marketplace
 codex plugin add dev-flow@jzq-marketplace
 ```
 
-两端共用同一份 `hooks/hooks.json`；Codex 通过 `.codex-plugin/plugin.json` 加载 Codex 版技能，插件的 hooks 审核信任后运行。
+Claude 加载 `hooks/hooks.json`，Codex 加载 `hooks/codex.json`；Codex 通过 `.codex-plugin/plugin.json` 加载 Codex 版技能，插件的 hooks 审核信任后运行。
 
 ## 功能
 
@@ -78,14 +78,14 @@ $dev-flow:opsx-workflow      # Codex
 
 两种安装方式任选其一：
 
-- **插件安装**（上方命令）：调用 `$dev-flow:opsx-workflow`。技能为项目生成 `AGENTS.md`、`.agents/standards/` 和 `.codex/phase-config.json`，门禁由插件 hooks 提供，在 `/hooks` 中审核信任一次即可。
+- **插件安装**（上方命令）：调用 `$dev-flow:opsx-workflow`。技能为项目生成 `AGENTS.md`、`.codex/standards/` 和 `.codex/phase-config.json`，门禁由插件 hooks 提供，在 `/hooks` 中审核信任一次即可。
 - **技能单独安装**：运行 `node bin/opsx-workflow install codex <项目>`，或把 [.agents/skills/opsx-workflow](.agents/skills/opsx-workflow/SKILL.md) 完整复制到目标仓库的 `.agents/skills/` 后调用 `$opsx-workflow`。门禁登记在项目的 `.codex/hooks.json`，随仓库分发，项目受信任后生效。
 
 两种方式都兼容仅靠指令驱动的项目。Codex 沙箱把项目内的 `.agents/`、`.codex/` 设为只读：命令行安装在终端运行即可，由 Codex 运行技能初始化时要批准对这两个目录的写入。Codex 的 hook 命令使用 Unix shell，并在执行时切换到 git 根目录；Windows 和非 git 项目中从子目录发起的操作未覆盖。
 
 例如：“按现有 AGENTS.md 升级五阶段流程，保留仓库的权限和测试命令。”复杂任务按目标、证据、授权和多轮迭代条件判断 Goal。
 
-Claude 项目升级时使用 `/dev-flow:opsx-workflow` 合入新规则。CLI 初始化仅补充缺失文件。多个 OpenSpec change 共用工作树时，以 `OPSX_CHANGE` 环境变量指定本次名称。
+Claude 项目升级时使用 `/dev-flow:opsx-workflow` 合入新规则。CLI 安装基础文件后，从项目资料生成手册。多个 OpenSpec change 共用工作树时，以 `OPSX_CHANGE` 环境变量指定本次名称。
 
 ## 五个阶段
 
@@ -109,7 +109,7 @@ Claude 项目升级时使用 `/dev-flow:opsx-workflow` 合入新规则。CLI 初
 opsx-workflow/
 ├── .claude-plugin/plugin.json    # Claude Code 插件清单
 ├── .codex-plugin/plugin.json     # Codex 插件清单
-├── hooks/hooks.json              # 两端共用的 Hook 注册
+├── hooks/hooks.json              # Claude Hook 注册
 ├── skills/opsx-workflow/SKILL.md # Claude Code 技能
 ├── .agents/skills/opsx-workflow/ # Codex 技能（scripts、references、codex-hooks.json）
 ├── scripts/                      # Hook 脚本 + 工具脚本

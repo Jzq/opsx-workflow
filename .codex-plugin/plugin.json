@@ -1,6 +1,6 @@
 {
   "name": "dev-flow",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Config-driven five-phase development workflow for Claude Code and Codex. Phase detection, operation guards, and dangerous command interception via hooks.",
   "author": {
     "name": "jizhiqiang"
@@ -10,7 +10,7 @@
   "repository": "https://github.com/Jzq/opsx-workflow",
   "keywords": ["phase-guard", "workflow", "hooks", "config-driven", "openspec"],
   "skills": "./.agents/skills/",
-  "hooks": "./hooks/hooks.json",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "OpsX Five-Phase Workflow",
     "shortDescription": "Five-phase development workflow with phase guards",

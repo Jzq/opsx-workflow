@@ -1,0 +1,35 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OPSX_HOST=codex node \"${CLAUDE_PLUGIN_ROOT}/scripts/phase-guard.js\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OPSX_HOST=codex node \"${CLAUDE_PLUGIN_ROOT}/scripts/phase-reminder.js\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OPSX_HOST=codex node \"${CLAUDE_PLUGIN_ROOT}/scripts/startup-check.js\""
+          }
+        ]
+      }
+    ]
+  }
+}

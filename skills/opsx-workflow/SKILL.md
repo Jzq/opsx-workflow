@@ -11,8 +11,8 @@ description: 为 Claude Code 项目搭建、升级或执行 OpsX 五阶段流程
 
 1. 从项目清单、代码目录、已有 `CLAUDE.md`、`.claude/phase-config.json` 和 OpenSpec 结构确认技术栈、源代码范围和既有规则。仅询问无法从仓库确定且影响交付的事项。
 2. OpenSpec 项目使用 `templates/presets/full.json`。无 OpenSpec 依赖时使用 `minimal.json`。已有自定义 detector 时保留其协议。需要检查依赖时运行 `node "${CLAUDE_PLUGIN_ROOT}/scripts/install-dependencies.js" <项目路径> --check-only`。依赖安装按用户授权执行。新建 OpenSpec 项目先在目标仓库运行 `openspec init --tools claude`，已有项目保留现有配置。
-3. 将选定预设合入目标 `.claude/phase-config.json`，按项目定制 `source_patterns` 和检查命令。升级时更新旧的固定确认提示、阶段检测和 QA 规则，保留项目自定义路径、命令及安全门禁。原有文件逐项合并。
-4. 从 `templates/` 引入 Karpathy 原则和 `standards/ai-output-understandability.md`。新项目按既定架构引入 `ddd.md`，既有项目按 `existing-project-guide.md` 提取架构约束。复用实际框架的编码规范。在项目根 `CLAUDE.md` 合入共用约定、技术栈、真实测试命令、署名和对 `@.claude/phase-config.json` 及相关规范的引用。项目手册用 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/render-project-guide.py" claude <项目路径>` 生成，输入见共用约定的“生成项目级开发手册”；它只更新 `CLAUDE.md` 中工具管理的区块。
+3. 先运行 `node "${CLAUDE_PLUGIN_ROOT}/bin/opsx-workflow" init <项目目录> --preset full`（minimal 项目替换预设）安装基础文件，再将选定预设合入目标 `.claude/phase-config.json`，按项目定制 `source_patterns` 和检查命令。升级时更新旧的固定确认提示、阶段检测和 QA 规则，保留项目自定义路径、命令及安全门禁。原有文件逐项合并。
+4. 从 `templates/` 引入 Karpathy 原则和 `standards/ai-output-understandability.md`。新项目按既定架构引入 `ddd.md`，既有项目按 `existing-project-guide.md` 提取架构约束。复用实际框架的编码规范。在项目根 `CLAUDE.md` 合入共用约定、技术栈、真实测试命令、署名和本平台规范的按需阅读索引。项目手册用 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/render-project-guide.py" claude <项目路径>` 生成，输入见共用约定的“生成项目级开发手册”；它只更新 `CLAUDE.md` 中工具管理的区块。
 5. 保留现有 `.claude/settings.local.json` 的权限；新建时按授权配置。full 预设复制 `scripts/check-gstack.sh` 到 `.claude/hooks/`。插件注册 SessionStart、UserPromptSubmit 和 PreToolUse，避免在项目中重复安装同一套 hooks。
 6. 运行 `node "${CLAUDE_PLUGIN_ROOT}/scripts/validate-setup.js" <项目路径>`，核验 `valid` 和 warnings。在临时 change 或状态文件上用真实事件格式验证识别和放行/拒绝。向用户区分文件验证、hook 验证与实际宿主验证。
 

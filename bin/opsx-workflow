@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("node:crypto");
 const { execFileSync } = require("child_process");
 
 const root = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, "..");
@@ -14,7 +15,17 @@ function runScript(script, flags = [], stdio = "inherit") {
   });
 }
 
-// 重复初始化只补缺失文件，保留仓库的门禁、权限和人工维护内容。
+// 已分发的 2.2.0 技能文件只有原样未改时才升级，项目维护的规则优先。
+const previousSkillHashes = {
+  ".agents/skills/opsx-workflow/SKILL.md": "80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49",
+  ".agents/skills/opsx-workflow/references/workflow.md": "c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528",
+  ".agents/skills/opsx-workflow/references/presets/full.json": "9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a",
+  ".agents/skills/opsx-workflow/scripts/init_project.py": "b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998",
+  ".agents/skills/opsx-workflow/scripts/phase-detector.js": "9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23",
+  ".agents/skills/opsx-workflow/scripts/render_project.py": "d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e",
+  "templates/claude-project-skill.md": "328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9"
+};
+
 function copyMissing(source, destination) {
   const out = path.join(project, destination);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -22,11 +33,23 @@ function copyMissing(source, destination) {
     fs.copyFileSync(path.join(root, source), out, fs.constants.COPYFILE_EXCL);
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    const expected = previousSkillHashes[source];
+    if (expected && createHash("sha256").update(fs.readFileSync(out)).digest("hex") === expected) {
+      fs.copyFileSync(path.join(root, source), out);
+    }
   }
 }
 
 const skill = ".agents/skills/opsx-workflow";
 const workflow = skill + "/references/workflow.md";
+
+function installSkillFiles(directory) {
+  for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) installSkillFiles(file);
+    else if (entry.isFile()) copyMissing(file, file);
+  }
+}
 
 function installWorkflow(destination) {
   copyMissing(workflow, destination);
@@ -59,7 +82,7 @@ function init() {
   const report = JSON.parse(runScript("validate-setup.js", [], "pipe"));
   console.log(JSON.stringify(report, null, 2));
   if (!report.valid) process.exitCode = 1;
-  console.log("已有规则予以保留。升级既有项目时用 /dev-flow:opsx-workflow 合并规则。");
+  console.log("基础配置已安装。请调用技能，按项目资料生成根手册和专项规范。");
 }
 
 // 技能名在两端相同，由宿主的项目技能目录区分。
@@ -70,9 +93,7 @@ function install() {
   }
   if (target === "codex") {
     // 技能目录整体安装，只补缺失文件；指令、规范和 hooks 注册由项目内的 init_project.py 完成。
-    fs.cpSync(path.join(root, skill), path.join(project, skill), {
-      recursive: true, force: false, errorOnExist: false,
-    });
+    installSkillFiles(skill);
     installWorkflow(workflow);
     execFileSync("python3", [path.join(project, skill, "scripts/init_project.py"), project], { stdio: "inherit" });
     console.log("Codex 项目技能和门禁已安装，可调用 $opsx-workflow。");

@@ -5,4 +5,4 @@ description: 在 Claude Code 中初始化、执行或更新当前项目的五阶
 
 读取项目的 CLAUDE.md、.claude/standards/workflow.md 和 .claude/phase-config.json。新任务按工作规模分流，完整变更按需求、设计与规划、编码、质量验收、提交归档五阶段推进。以实际执行结果记录验证证据，遵守项目的人工确认点和提交授权。
 
-初始化或升级已有项目时，将 workflow.md 的约定合入已有项目指令，保留业务规则、测试命令和权限。项目手册用 `python3 .claude/skills/opsx-workflow/scripts/render_project.py claude <项目目录>` 生成，输入见 workflow.md 的“生成项目级开发手册”，它只更新 CLAUDE.md 中工具管理的区块。自动阶段提醒和操作守卫由已加载的 dev-flow 插件执行。
+初始化时先读取 workflow.md 的“初始化项目技术栈”和“生成项目级开发手册”，按项目实际资料执行。使用 filesystem/OpenSpec 预设且项目还没有 OpenSpec 时，先运行 `openspec init --tools claude`。升级已有项目时，将 workflow.md 的约定合入已有项目指令，保留业务规则、测试命令和权限。项目手册用 `python3 .claude/skills/opsx-workflow/scripts/render_project.py claude <项目目录>` 生成，输入见 workflow.md 的“生成项目级开发手册”，它只更新 CLAUDE.md 中工具管理的区块。自动阶段提醒和操作守卫由已加载的 dev-flow 插件执行。

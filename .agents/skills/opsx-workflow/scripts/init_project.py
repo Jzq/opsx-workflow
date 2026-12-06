@@ -1,6 +1,7 @@
 """为目标仓库安装五阶段指令和阶段配置；技能独立于插件时另注册 Codex 自动门禁。"""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -11,8 +12,9 @@ HOOK_SCRIPTS = ("hook-event.js", "phase-detector.js", "phase-guard.js", "phase-r
 def write_new(source, destination):
     """排他创建，重复安装时保留项目定制的内容。"""
     try:
+        content = source.read_bytes()
         with destination.open("xb") as output:
-            output.write(source.read_bytes())
+            output.write(content)
     except FileExistsError:
         pass
 
@@ -29,40 +31,50 @@ def main():
     sections = [(references / name).read_text(encoding="utf-8").strip()
                 for name in ("workflow.md", "goals.md")]
     target = project / "AGENTS.md"
-    standards = project / ".agents/standards"
+    standards = project / ".codex/standards"
     standards.mkdir(parents=True, exist_ok=True)
-    rules = {
-        "karpathy.md": "编码时遵守 Karpathy 四原则。",
-        "ai-output-understandability.md": "解释变更、记录验证证据并披露未验证项。",
-        "errors.md": "涉及异常处理和错误码时使用。",
-        "ddd.md": "新项目采用 DDD 时使用。",
-        "existing-project-guide.md": "已有项目按指南提取架构、编码和技术栈约束，沿用项目已有规范。",
-    }
-    links = []
-    for name, usage in rules.items():
-        write_new(references / "standards" / name, standards / name)
-        links.append(f"- [`{name}`](.agents/standards/{name}) {usage}")
+    config_dir = project / ".codex"
+    legacy = project / ".agents/standards"
+    # 优先继承旧版项目规范。冲突时保留双方文件，由项目维护者合并。
+    for source in sorted(legacy.glob("*.md")):
+        dest = config_dir / source.name if source.name == "karpathy.md" else standards / source.name
+        if dest.exists() and dest.read_bytes() != source.read_bytes():
+            print(f"旧规范与现行规范有差异，请核对：{source}，{dest}")
+        write_new(source, dest)
+    write_new(references / "standards/karpathy.md", config_dir / "karpathy.md")
+    write_new(references / "standards/ai-output-understandability.md", standards / "ai-output-understandability.md")
 
     existing = target.read_text(encoding="utf-8") if target.exists() else ""
-    missing = [link for name, link in zip(rules, links)
-               if f"(.agents/standards/{name})" not in existing]
-    if not existing:
-        target.write_text("\n\n".join(sections) + "\n", encoding="utf-8")
-    if missing:
+    bootstrap = "<!-- opsx:bootstrap:start -->"
+    if bootstrap not in existing and "<!-- opsx:project:start -->" not in existing:
+        seed = (bootstrap + "\n" + sections[0].split("## 初始化项目技术栈")[0].strip() +
+                "\n\n" + sections[1] + "\n\n读取 .codex/phase-config.json、.codex/karpathy.md 和"
+                ".codex/standards/ai-output-understandability.md。\n<!-- opsx:bootstrap:end -->\n")
         with target.open("a", encoding="utf-8") as output:
-            if "## OpsX 项目规范" not in existing:
-                output.write("\n## OpsX 项目规范\n\n按以下适用条件读取并遵守项目规范。\n")
-            output.write("\n" + "\n".join(missing) + "\n")
-    print(f"项目规范已就绪：{target}")
-
-    # 与 Claude 共用的项目沿用 .claude 下的配置，避免两份配置各自演化。
-    if not (project / ".claude/phase-config.json").exists():
-        (project / ".codex").mkdir(parents=True, exist_ok=True)
-        write_new(references / "presets/full.json", project / ".codex/phase-config.json")
+            output.write(("\n" if existing else "") + seed)
+    print(f"基础配置已安装，请根据项目资料生成手册：{target}")
+    config = config_dir / "phase-config.json"
+    preset = references / "presets/full.json"
+    shared = project / ".claude/phase-config.json"
+    if not config.exists() and legacy.is_dir() and shared.exists():
+        # 旧版两端共用配置，迁移时继承实际门禁和检测策略。
+        inherited = json.loads(shared.read_text(encoding="utf-8"))
+        state = inherited.get("detection", {}).get("state_file", {})
+        if state.get("path") == ".claude/phase-state.json":
+            state["path"] = ".codex/phase-state.json"
+            old_state = shared.with_name("phase-state.json")
+            if old_state.is_file():
+                write_new(old_state, config_dir / "phase-state.json")
+        config.write_text(json.dumps(inherited, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if config.exists() and hashlib.sha256(config.read_bytes()).hexdigest() == "9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a":
+        config.write_bytes(preset.read_bytes())
+    else:
+        write_new(preset, config)
 
     # 技能位于插件内时门禁由插件 hooks 提供；复制进项目的技能注册项目级 hooks。
-    # shortcut: 以插件清单目录判断技能来源，链接到插件源码的技能按插件处理。
-    if (skill.parents[2] / ".claude-plugin").is_dir():
+    manifest = skill.parents[2] / ".codex-plugin/plugin.json"
+    in_project = skill == project / ".agents/skills/opsx-workflow"
+    if not in_project and (manifest.is_file() or (skill.parents[2] / ".claude-plugin").is_dir()):
         print("阶段配置已就绪，门禁由插件 hooks 提供")
         return
 

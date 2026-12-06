@@ -1,5 +1,6 @@
 """根据技能访谈或代码扫描所得的 JSON，从标准输入生成项目规范。"""
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -17,7 +18,7 @@ if not isinstance(data, dict):
     parser.error("标准输入需要 JSON 对象")
 root = args.project
 claude = args.platform == "claude"
-folder = ".claude" if claude else ".agents"
+folder = ".claude" if claude else ".codex"
 guide = root / ("CLAUDE.md" if claude else "AGENTS.md")
 standards = root / folder / "standards"
 
@@ -42,54 +43,128 @@ start, end = "<!-- opsx:project:start -->", "<!-- opsx:project:end -->"
 existing = guide.read_text(encoding="utf-8") if guide.exists() else ""
 if existing.count(start) != existing.count(end) or existing.count(start) > 1:
     parser.error("项目文档的 OpsX 区块标记异常，请先检查")
+if start in existing and existing.index(end) < existing.index(start):
+    parser.error("项目文档的 OpsX 区块顺序异常")
 if start in existing:
     before, rest = existing.split(start)
     _, after = rest.split(end)
 else:
     before, after = existing, ""
-# 区块之外的内容由项目维护，只读不改。
-outside = before + after
+# 清除工具自己的安装提示。旧版没有区块标记，只认逐字匹配的原厂前缀。
+size, digest = ((356, "4c03511cd5fc4818efb6c8f75ea2c487eb0058eca187045d724534fa1978d1d3") if claude
+                else (7303, "97c81f821741386640cc453e880fc1d988620e03d58175a7bd2e3be64b89dcd9"))
+raw = before.encode("utf-8")
+if hashlib.sha256(raw[:size]).hexdigest() == digest:
+    before = raw[size:].decode("utf-8")
+before = re.sub(r"(?ms)^<!-- opsx:bootstrap:start -->\n.*?^<!-- opsx:bootstrap:end -->\n?", "", before)
+
 here = Path(__file__).resolve().parent
-# 优先用项目安装的流程；技能被复制到用户目录单独使用时回退到技能自带的副本。
-workflow = next((item for item in (
-    root / folder / ("standards/workflow.md" if claude else "skills/opsx-workflow/references/workflow.md"),
-    here.parent / "references/workflow.md",
-    here.parent / ".agents/skills/opsx-workflow/references/workflow.md",
-) if item.exists()), None)
-workflow_text = workflow.read_text(encoding="utf-8") if workflow else ""
-heading = workflow_text.splitlines()[0].lstrip("# ").strip() if workflow_text else ""
-# 根文档已带流程时不再展开五个阶段，避免每次会话重复加载同一套规则。
-inlined = ("1. **" in outside) or (bool(heading) and heading in outside)
-if inlined:
-    section = f"见本文件的《{heading or '开发与交付约定'}》，此处不重复展开。"
-elif claude and "workflow.md" in outside:
-    section = "见已自动加载的 `.claude/standards/workflow.md`，此处不重复展开。"
-elif not workflow:
-    parser.error("找不到 workflow.md，请先安装 opsx-workflow")
-else:
-    phases = re.findall(r"^[1-5]\. \*\*(.+?)。\*\* (.+)$", workflow_text, re.M)
-    if len(phases) != 5:
-        parser.error("安装的流程缺少五个阶段")
-    section = "\n\n".join(f"### 阶段 {i}：{title}\n\n{body}" for i, (title, body) in enumerate(phases, 1))
-links = []
+workflow_paths = (root / ".claude/standards/workflow.md",) if claude else ()
+workflow_paths += (here.parent / "references/workflow.md",
+                   here.parent / ".agents/skills/opsx-workflow/references/workflow.md")
+workflow = next((p for p in workflow_paths if p.is_file()), None)
+if not workflow:
+    parser.error("找不到 workflow.md，请先安装流程")
+rules = workflow.read_text(encoding="utf-8")
+phases = re.findall(r"^([1-5])\. \*\*(.+?)。\*\* (.+)$", rules, re.M)
+if [n for n, _, _ in phases] != list("12345"):
+    parser.error("流程参考缺少完整五阶段，请合并项目的 workflow.md")
+section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{content}" for n, title, content in phases)
+host_rules = "在当前会话按验收证据推进。跨会话时，在本次 change 记录下一步、阻塞条件和已有证据。"
+if not claude:
+    goals = workflow.with_name("goals.md").read_text(encoding="utf-8").strip()
+    host_rules = goals.replace("## Codex Goal", "### Codex Goal", 1)
+if "ddd" not in specs and "architecture" not in specs:
+    specs["architecture"] = "# 项目架构约束\n\n" + architecture
+
+# 仅替换预设的源码范围。升级时保留项目维护者已经调整的门禁。
+config_path = root / folder / "phase-config.json"
+if config_path.exists():
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    patterns = data.get("source_patterns")
+    if patterns is None:
+        candidates = ("src", "app", "lib", "tests", "backend/app", "backend/src", "backend/tests",
+                      "frontend/src", "frontend/tests")
+        patterns = [name + "/" for name in candidates if (root / name).is_dir()]
+    if not isinstance(patterns, list) or any(not isinstance(item, str) or not item.strip()
+            or Path(item).is_absolute() or ".." in Path(item).parts for item in patterns):
+        parser.error("source_patterns 应为项目内的相对源码路径列表")
+    defaults = (["frontend/src/", "backend/app/", "backend/tests/", "frontend/tests/"],
+                ["src/", "lib/", "app/", "tests/"])
+    if patterns and config.get("source_patterns") in defaults and config["source_patterns"] != patterns:
+        config["source_patterns"] = patterns
+        config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
 standards.mkdir(parents=True, exist_ok=True)
 for key, value in specs.items():
     dest = standards / (key + ".md")
-    # 已有规范可能是团队维护的，沿用原文；差异由技能结合源码合并。
     if not dest.exists():
         dest.write_text(value.strip() + "\n", encoding="utf-8")
-    title = next((line.strip().lstrip("#").strip()
-                  for line in dest.read_text(encoding="utf-8").splitlines() if line.strip()), key)
-    reference = f"{folder}/standards/{key}.md"
-    if key == "tech-stack" and not (claude and f"@{reference}" in outside):
-        # 技术栈是每次编码都要遵守的约束：Claude 用 @ 引用自动加载，Codex 标明必读。
-        links.append(f"- {title}：" + (f"@{reference}" if claude else f"编码前必读 [阅读规范]({reference})"))
-    else:
-        links.append(f"- {title}：[阅读规范]({reference})")
+
+# 索引也涵盖团队已有的专项规范，避免升级以后已有约束变得不可发现。
+usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
+         "errors": "设计错误处理时", "ui": "修改界面时", "vue": "编写 Vue 前端时",
+         "postgresql": "修改数据库访问或迁移时", "fastapi": "编写 FastAPI 后端时"}
+links = [f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
+         f"- 编码原则详见 [Karpathy 四原则]({folder}/karpathy.md)。"]
+for doc in sorted(standards.glob("*.md")):
+    if doc.stem in ("workflow", "existing-project-guide", "ai-output-understandability"):
+        continue
+    title = next((line.strip("# ").strip() for line in doc.read_text(encoding="utf-8").splitlines()
+                  if line.strip()), doc.stem)
+    links.append(f"- {usage.get(doc.stem, '涉及该技术时')}阅读 [{title}]({folder}/standards/{doc.name})。")
+links.append(f"- 编写需求、设计、质量报告或交付说明前，阅读 [AI 产出可理解性规范]({folder}/standards/ai-output-understandability.md)。")
+if not claude:
+    # 已复制到新位置的旧版项目规范，同步修正手册中的精确路径。
+    for doc in (root / ".agents/standards").glob("*.md"):
+        dest = (root / folder if doc.name == "karpathy.md" else standards) / doc.name
+        if dest.exists():
+            old, new = str(doc.relative_to(root)), str(dest.relative_to(root))
+            before, after = before.replace(old, new), after.replace(old, new)
+
 body = f"""{start}
-## 项目概述 · {name}
+# 项目规范 · {name}
+
+## 项目概述
 
 {overview}
+
+## 编码原则（Karpathy 四原则）
+
+1. 先思考再编码。先查代码、契约和测试，确认会影响业务结果的歧义。
+2. 简单优先。只实现当前需求需要的行为。
+3. 外科手术式变更。沿用项目风格，控制修改范围。
+4. 目标驱动执行。为每项任务定义成功标准，用实际结果验证。
+
+## 规范文档（按需阅读）
+
+{chr(10).join(links)}
+
+## AI 产出可理解性规范
+
+用白话说明需求和交付结果。复杂流程按需使用 Mermaid，静态说明不足时再提供交互演示。
+分别记录实际验证、静态分析、未验证和推测。披露遗留风险及需要人工验收的事项。
+
+## 开发流程分级
+
+局部、可逆、验收明确且保持对外契约的小修直接定位、修改、验证和汇报。
+新功能、跨模块或架构调整、数据库迁移、权限或协议变更，以及验收路径不清的工作，走完整五阶段。
+采用 OpenSpec 时，按阶段将材料写入 `openspec/changes/<name>/`。用户明确指定的流程优先。
+
+## 完整五阶段开发流程
+
+### 自动推进与人工决策
+
+遵循用户指定的评审点。常规实现和任务拆分自行决定。
+涉及业务结果歧义、范围或验收标准变化、重大架构调整、权限扩大、生产发布或破坏性操作时，先核对授权。
+
+{host_rules}
+
+{section}
+
+## 架构约束
+
+{architecture}
 
 ## 项目信息
 
@@ -97,29 +172,33 @@ body = f"""{start}
 
 依据：{basis}
 
-## 编码原则
-
-先思考再编码；优先最简单的实现；仅修改任务所需范围；按验收目标验证。
-
-## 规范文档（按需阅读）
-
-{chr(10).join(links)}
-- 交付前阅读 [AI 产出可理解性规范]({folder}/standards/ai-output-understandability.md)，说明实际变更、验证证据和未验证事项。
-
-## 架构约束
-
-{architecture}
-
-## 五阶段开发流程
-
-{section}
-
 ## Health Stack
 
 {health}
 {end}"""
-# 首次保留原有项目指令；重复执行只更新工具管理的区块。
-# 末尾换行只在没有后续内容时补，保证重复执行结果一致。
+# 对手工编写的项目手册保留已有章节。同名规范索引和流程只补实际缺项。
+manual = before + after
+if re.search(r"^## ", manual, re.M):
+    distinct = []
+    for chunk in re.split(r"(?m)(?=^## )", body.removeprefix(start + "\n").removesuffix("\n" + end)):
+        title, _, content = chunk.partition("\n")
+        if title.startswith("# "):
+            if not re.search(r"^# ", manual, re.M):
+                distinct.append(chunk.strip())
+            continue
+        label = title.split("（")[0].strip()
+        if not re.search(r"^" + re.escape(label) + r"(?:$|[ （·])", manual, re.M):
+            distinct.append(chunk.strip())
+        elif title.startswith("## 规范文档"):
+            missing = [link for link in links if re.search(r"\]\(([^)]+)\)", link).group(1) not in manual]
+            if missing:
+                distinct.append("### 补充规范索引\n\n" + "\n".join(missing))
+        elif title == "## 完整五阶段开发流程":
+            for part in re.split(r"(?m)(?=^### )", content):
+                heading = part.partition("\n")[0]
+                if heading.startswith("### ") and heading.split("：")[0] not in manual:
+                    distinct.append(part.strip())
+    body = start + "\n" + "\n\n".join(distinct) + "\n" + end
 result = (before.rstrip() + "\n\n" if before.strip() else "") + body + (after if after.startswith("\n") else "\n" + after)
 guide.write_text(result, encoding="utf-8")
 print(guide)

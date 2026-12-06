@@ -7,6 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # 分发的技能目录只读，生成项目时仅写目标仓库。
+from project_standards import prepare_standards, project_paths
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("platform", choices=["claude", "codex"])
 parser.add_argument("project", type=Path)
@@ -33,8 +36,11 @@ def field(key):
 
 name, overview, stack, architecture, health, basis = map(field, (
     "name", "overview", "stack", "architecture", "health", "basis"))
+overview, stack, architecture, health, basis = (
+    project_paths(text, folder) for text in (overview, stack, architecture, health, basis)
+)
 specs = data.get("standards")
-if not isinstance(specs, dict) or "tech-stack" not in specs or len(specs) < 2:
+if not isinstance(specs, dict):
     parser.error("需要 tech-stack 总览和适用的专项规范")
 for key, value in specs.items():
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) or not isinstance(value, str) or not value.strip():
@@ -60,17 +66,17 @@ if hashlib.sha256(raw[:size]).hexdigest() == digest:
 before = re.sub(r"(?ms)^<!-- opsx:bootstrap:start -->\n.*?^<!-- opsx:bootstrap:end -->\n?", "", before)
 
 here = Path(__file__).resolve().parent
-workflow_paths = (root / ".claude/standards/workflow.md",) if claude else ()
-workflow_paths += (here.parent / "references/workflow.md",
-                   here.parent / ".agents/skills/opsx-workflow/references/workflow.md")
-workflow = next((p for p in workflow_paths if p.is_file()), None)
-if not workflow:
-    parser.error("找不到 workflow.md，请先安装流程")
-rules = workflow.read_text(encoding="utf-8")
-phases = re.findall(r"^([1-5])\. \*\*(.+?)。\*\* (.+)$", rules, re.M)
-if [n for n, _, _ in phases] != list("12345"):
-    parser.error("流程参考缺少完整五阶段，请合并项目的 workflow.md")
-section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{content}" for n, title, content in phases)
+references = here.parent / "references"
+bundled_workflow = (references / "workflow.md").read_text(encoding="utf-8")
+project_workflow = standards / "workflow.md"
+rules = project_workflow.read_text(encoding="utf-8") if project_workflow.is_file() else bundled_workflow
+phase_pattern = r"^([1-5])\. \*\*(.+?)。\*\* (.+)$"
+# 从完整模板补回旧手册缺失的阶段，仓库已定制的阶段说明继续生效。
+phases = {n: (title, body) for n, title, body in re.findall(phase_pattern, bundled_workflow, re.M)}
+if list(phases) != list("12345"):
+    parser.error("技能自带的流程模板缺少完整五阶段")
+phases.update({n: (title, body) for n, title, body in re.findall(phase_pattern, rules, re.M)})
+section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{body}" for n, (title, body) in phases.items())
 # 已有手写提交规范优先。旧调用可以省略开发者，按目标仓库的 Git 身份解析。
 manual = before + after
 host = "Claude Code" if claude else "Codex"
@@ -103,10 +109,13 @@ if not re.search(r"^.*(?:提交|commit).*Co-Authored-By:[ \t]+[^\s`]", manual, r
 section += "\n\n" + delivery
 host_rules = "在当前会话按验收证据推进。跨会话时，在本次 change 记录下一步、阻塞条件和已有证据。"
 if not claude:
-    goals = workflow.with_name("goals.md").read_text(encoding="utf-8").strip()
+    goals = (references / "goals.md").read_text(encoding="utf-8").strip()
     host_rules = goals.replace("## Codex Goal", "### Codex Goal", 1)
-if "ddd" not in specs and "architecture" not in specs:
-    specs["architecture"] = "# 项目架构约束\n\n" + architecture
+try:
+    documents = prepare_standards(standards, references, folder, data.get("standard_keys"),
+                                  specs, architecture, bundled_workflow)
+except ValueError as error:
+    parser.error(str(error))
 
 # 仅替换预设的源码范围。升级时保留项目维护者已经调整的门禁。
 config_path = root / folder / "phase-config.json"
@@ -127,19 +136,19 @@ if config_path.exists():
         config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 standards.mkdir(parents=True, exist_ok=True)
-for key, value in specs.items():
+for key, value in documents.items():
     dest = standards / (key + ".md")
-    if not dest.exists():
-        dest.write_text(value.strip() + "\n", encoding="utf-8")
+    if not dest.exists() or dest.read_text(encoding="utf-8") != value:
+        dest.write_text(value, encoding="utf-8")
 
 # 索引也涵盖团队已有的专项规范，避免升级以后已有约束变得不可发现。
-usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
+usage = {"workflow": "执行五阶段流程前", "tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
          "errors": "设计错误处理时", "ui": "修改界面时", "vue": "编写 Vue 前端时",
          "postgresql": "修改数据库访问或迁移时", "fastapi": "编写 FastAPI 后端时"}
 links = [f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
          f"- 编码原则详见 [Karpathy 四原则]({folder}/karpathy.md)。"]
 for doc in sorted(standards.glob("*.md")):
-    if doc.stem in ("workflow", "existing-project-guide", "ai-output-understandability"):
+    if doc.stem in ("existing-project-guide", "ai-output-understandability"):
         continue
     title = next((line.strip("# ").strip() for line in doc.read_text(encoding="utf-8").splitlines()
                   if line.strip()), doc.stem)

@@ -18,7 +18,9 @@ Both install the project skill `opsx-workflow`. Invoke `$opsx-workflow` in Codex
 - Codex: the skill is copied to `.agents/skills/opsx-workflow/`, `AGENTS.md`, `.codex/standards/`, and `.codex/phase-config.json` are created or completed, and the phase guards are registered in `.codex/hooks.json`. Hooks run once the project is trusted in Codex; review them in `/hooks`. Each host reads its own phase configuration when both are present.
 - Claude Code: config, standards, and the project skill are written under `.claude/`. Automatic hooks come from the plugin below.
 
-Running it again fills missing files and refreshes unmodified bundled skill files from 2.2.0. The generated handbook includes the project overview, coding principles, standards index, output requirements, task sizing, five phases, architecture, project information, and verification commands.
+Running it again fills missing files and refreshes unmodified bundled skill files from known earlier releases. The generated handbook includes the project overview, coding principles, standards index, output requirements, task sizing, five phases, architecture, project information, and verification commands.
+
+Initialization records the confirmed stack and applicable rules in `standard_keys`. Both hosts install the workflow and AI output standards, include the full DDD and error-handling templates where applicable, and generate stack-specific documents with implementation constraints, verification steps and sources. Rerun skill initialization to fill missing sections in an existing project while preserving team rules.
 
 ## Plugin installation
 

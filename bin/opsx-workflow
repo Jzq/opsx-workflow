@@ -17,13 +17,13 @@ function runScript(script, flags = [], stdio = "inherit") {
 
 // 已分发的技能文件只有原样未改时才升级，项目维护的规则优先。
 const previousSkillHashes = {
-  ".agents/skills/opsx-workflow/SKILL.md": ["80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49"],
-  ".agents/skills/opsx-workflow/references/workflow.md": ["c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528", "947b8d4f6463c97d110b3609e1ffbcde9adfcf4ade3bc54618698edb1eff9240"],
+  ".agents/skills/opsx-workflow/SKILL.md": ["80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49", "0b894bc624be597ebcb6da8ac39e393bf7c3e6336e9150c59a4622a0e1df5e7a"],
+  ".agents/skills/opsx-workflow/references/workflow.md": ["c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528", "947b8d4f6463c97d110b3609e1ffbcde9adfcf4ade3bc54618698edb1eff9240", "ca8924f12edbb0f45ed6d39c87b0f026f48637bb88de953d6d5659c946155935"],
   ".agents/skills/opsx-workflow/references/presets/full.json": ["9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a"],
-  ".agents/skills/opsx-workflow/scripts/init_project.py": ["b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998"],
+  ".agents/skills/opsx-workflow/scripts/init_project.py": ["b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998", "fbc74a174ca66a0c67bde1a9e424811fd79ec3ce8af8ac3b1ba3bc168d22b534"],
   ".agents/skills/opsx-workflow/scripts/phase-detector.js": ["9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23"],
-  ".agents/skills/opsx-workflow/scripts/render_project.py": ["d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e", "2461ef616c80afa52267cb43e8bb5b068d30f996b5f6a1809bba3ff45a905888"],
-  "templates/claude-project-skill.md": ["328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9"]
+  ".agents/skills/opsx-workflow/scripts/render_project.py": ["d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e", "2461ef616c80afa52267cb43e8bb5b068d30f996b5f6a1809bba3ff45a905888", "a3e39eb24bde52fc5a25627bb32980cd29d3fafc60da2869ec84512e2b7a8fa6"],
+  "templates/claude-project-skill.md": ["328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9", "3ec2e9909a06052693d6e412a3fcc51dc867b9a9e8bcf3c86ffad156f8b579ee"]
 };
 
 function copyMissing(source, destination) {
@@ -46,6 +46,7 @@ const workflow = skill + "/references/workflow.md";
 function installSkillFiles(directory) {
   for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
+    if (entry.name === "__pycache__") continue;
     if (entry.isDirectory()) installSkillFiles(file);
     else if (entry.isFile()) copyMissing(file, file);
   }
@@ -54,7 +55,7 @@ function installSkillFiles(directory) {
 function installWorkflow(destination) {
   copyMissing(workflow, destination);
   const targetFile = path.join(project, destination);
-  const headings = ["## 初始化项目技术栈", "### 生成项目级开发手册"];
+  const headings = ["## 初始化项目技术栈", "### 生成项目级开发手册", "#### 按选型生成项目规范"];
   // 旧项目可能已定制共用流程，仅补上缺失的技术栈初始化章节。
   for (const heading of headings) {
     if (fs.readFileSync(targetFile, "utf8").split("\n").includes(heading)) continue;
@@ -99,7 +100,11 @@ function install() {
     console.log("Codex 项目技能和门禁已安装，可调用 $opsx-workflow。");
   } else {
     init();
-    copyMissing(skill + "/scripts/render_project.py", ".claude/skills/opsx-workflow/scripts/render_project.py");
+    const local = ".claude/skills/opsx-workflow";
+    for (const file of ["scripts/render_project.py", "scripts/project_standards.py", "references/workflow.md",
+      "references/standards/ddd.md", "references/standards/errors.md", "references/standards/ai-output-understandability.md"]) {
+      copyMissing(skill + "/" + file, local + "/" + file);
+    }
     copyMissing("templates/claude-project-skill.md", ".claude/skills/opsx-workflow/SKILL.md");
     console.log("Claude 项目技能已安装，可调用 /opsx-workflow。自动 hooks 由 dev-flow 插件提供。");
   }

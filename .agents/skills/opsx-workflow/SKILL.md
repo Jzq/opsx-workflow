@@ -11,7 +11,7 @@ description: 为 Codex 项目搭建、升级或执行 OpsX 五阶段开发流程
 
 - 读取目标仓库及适用目录的 `AGENTS.md`，检查 OpenSpec 目录和已有 `.codex/phase-config.json`、hook 及其实际消费者。根据仓库清单和测试入口确定技术栈。
 - 在新项目和已有项目中都运行 `python3 <本技能目录>/scripts/init_project.py <目标项目根目录>` 生成或补全 `AGENTS.md` 的规范索引，并安装 `.codex/karpathy.md`、`.codex/standards/` 和本平台的阶段配置。阅读适用的规范，保留项目已有规则。升级时将约定中的流程、[Goal 条件](references/goals.md)和项目验证入口合入目标 `AGENTS.md`。保留业务约束及用户指定评审点。新项目可从约定起步；已有五阶段规则就原位更新。重复执行后检查无重复章节。
-- 使用 OpenSpec 且尚未初始化时，先运行 `openspec init --tools codex`。按 workflow.md 的“生成项目级开发手册”从项目取得资料，再运行 `python3 <本技能目录>/scripts/render_project.py codex <项目目录>` 写出完整手册与实际技术栈专项规范。核对五个阶段都在根手册展开。
+- 使用 OpenSpec 且尚未初始化时，先运行 `openspec init --tools codex`。按 workflow.md 的“生成项目级开发手册”从项目取得资料，再运行 `python3 <本技能目录>/scripts/render_project.py codex <项目目录>` 写出完整手册与实际技术栈专项规范。按规则提交 standard_keys 和逐项编写的正文，核对五个阶段以及每份规范的内容、适用范围和链接。
 - 已有阶段配置时同步真实消费的阶段名、提醒和状态标记，保留技术栈、工具限制和用户定制。门禁按技能位置区分：技能位于插件内时由插件 hooks 提供，`init_project.py` 只安装指令和阶段配置；技能复制在项目内时它还把守卫登记到 `.codex/hooks.json`。两种方式都要等项目在 Codex 中受信任才运行。Codex 沙箱把项目内的 `.agents/` 和 `.codex/` 设为只读，`init_project.py` 需由用户在终端运行，或经用户批准后提权执行；写入被拒时报告缺失项，不要把规范和配置改放到其他目录。仅需指令驱动时，`AGENTS.md` 即可工作。向用户说明门禁来源和信任前提，未经实际事件验证不声明门禁已生效。
 - 用一个小修和一个需要验收的变更检查分流。若项目有自动门禁，用临时 change 验证待评审、正常编码、QA 失败、待人工验收、PASS 及复盘后重测。业务证据来自目标仓库实际执行的测试。
 

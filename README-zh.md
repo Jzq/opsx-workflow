@@ -18,7 +18,9 @@ node bin/opsx-workflow install claude /path/to/project
 - Codex：技能复制到 `.agents/skills/opsx-workflow/`，生成或补全 `AGENTS.md`、`.codex/standards/` 和 `.codex/phase-config.json`，并把阶段守卫登记到 `.codex/hooks.json`。项目在 Codex 中受信任后 hooks 才运行，可在 `/hooks` 中审核。两端共存时分别读取各自的阶段配置。
 - Claude Code：写入 `.claude/` 下的配置、规范和项目技能。自动 hooks 由下方插件提供。
 
-再次安装会补齐缺失文件，升级 2.2.0 原样分发的技能文件，保留项目定制。完成技能初始化后，根手册包含项目概述、编码原则、规范索引、产出可理解性、流程分级、完整五阶段、架构约束、项目信息和 Health Stack。
+再次安装会补齐缺失文件，升级已知旧版本原样分发的技能文件，保留项目定制。完成技能初始化后，根手册包含项目概述、编码原则、规范索引、产出可理解性、流程分级、完整五阶段、架构约束、项目信息和 Health Stack。
+
+初始化时按已确认选型列出 `standard_keys`，再为技术栈总览及各技术编写项目规范。项目内始终包含流程和 AI 产出规范；DDD、统一错误码按适用范围引入完整模板。生成器校验选定的专项文档、编码约束、验证方法、依据及规范互引。升级旧版项目时重跑技能初始化，保留团队内容并补齐缺少的章节。
 
 ## 插件安装
 

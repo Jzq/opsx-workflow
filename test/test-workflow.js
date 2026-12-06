@@ -149,7 +149,7 @@ for (const [platform, relative] of [
     assert.ok(rules.startsWith("# 项目自定义流程"));
     assert.match(rules, /新项目必须向用户提问并等待答复/);
     assert.match(rules, /已有项目直接根据当前代码识别技术栈/);
-    assert.ok(rules.includes(platform === "codex" ? ".codex/standards/tech-stack.md" : ".claude/standards/tech-stack.md"));
+    assert.ok(rules.includes("tech-stack.md"));
     install();
     assert.equal(fs.readFileSync(doc, "utf8"), rules);
   });
@@ -226,7 +226,11 @@ const generators = {
 const payload = JSON.stringify({
   name: "示例项目", developer: "jizhiqiang", overview: "验证生成器", stack: "Python 3.12 + FastAPI", architecture: "单体应用",
   health: "本地 pytest", basis: "用户确认",
-  standards: { "tech-stack": "# 技术栈规范\n\nFastAPI", fastapi: "# FastAPI 规范\n\n按官方写法。" },
+  standard_keys: ["fastapi", "architecture"],
+  standards: {
+    "tech-stack": "# 技术栈规范\n\n## 选型结论\nPython 3.12 + FastAPI。\n## 目录与编码约束\napp/ 放 HTTP 路由。\n## 命令入口\n在项目根运行 pytest，目前未执行。\n## 依据\n用户确认。",
+    fastapi: "# FastAPI 规范\n\n适用场景：app/ 的 HTTP 接口。\n## 编码约束\n路由校验请求，交给应用层处理。\n## 验证方法\n用 TestClient 断言非法参数返回 422。\n## 依据\n用户选型及项目接口约定。",
+  },
 });
 
 function generate(platform, dir, input = payload, env = {}) {
@@ -308,6 +312,9 @@ for (const platform of ["claude", "codex"]) {
       for (const match of text.matchAll(/\]\(([^)]+)\)/g)) assert.ok(exists(match[1]), match[1]);
       assert.ok(exists(prefix + "/standards/architecture.md"));
       assert.ok(exists(prefix + "/standards/fastapi.md"));
+      assert.ok(exists(prefix + "/standards/workflow.md"));
+      assert.ok(text.includes(prefix + "/standards/workflow.md"));
+      assert.ok(!exists(prefix + "/standards/ddd.md"));
       assert.ok(exists(prefix + "/karpathy.md"));
       assert.equal(exists(".agents/standards"), false);
       assert.equal(exists(skill + "/SKILL.md"), mode === "skill");
@@ -374,4 +381,59 @@ withProject("手写第五阶段升级时补足交付规则，保留团队指定�
     assert.equal(generate("codex", dir).status, 0);
     assert.equal(fs.readFileSync(guide, "utf8"), result);
   }
+});
+
+withProject("缺失选定技术或专项正文只有摘要时阻止生成", dir => {
+  const facts = JSON.parse(payload);
+  facts.standard_keys.push("kotlin");
+  let run = generate("codex", dir, JSON.stringify(facts));
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /kotlin/);
+  facts.standards.kotlin = "# Kotlin\n\n按需验证。";
+  run = generate("codex", dir, JSON.stringify(facts));
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /kotlin/);
+  assert.ok(!fs.existsSync(path.join(dir, "AGENTS.md")));
+});
+
+withProject("按选型补齐模板、旧专项和宿主引用，重复生成保留手写内容", dir => {
+  const folder = path.join(dir, ".codex/standards");
+  fs.mkdirSync(folder, { recursive: true });
+  const read = name => fs.readFileSync(path.join(folder, name + ".md"), "utf8");
+  fs.writeFileSync(path.join(folder, "fastapi.md"), "# 服务规范\n\n账目写入按幂等键去重。\n## 验证方法\n待补充。\n");
+  fs.writeFileSync(path.join(folder, "errors.md"), "# 团队异常规则\n\n使用 E42 表示数据冲突。\n");
+  const facts = JSON.parse(payload);
+  facts.standard_keys = ["fastapi", "ddd", "errors"];
+  facts.standards.fastapi += "\n参考 [异常规范](.claude/standards/errors.md)。";
+  assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
+  const snapshot = fs.readdirSync(folder).sort().map(file => fs.readFileSync(path.join(folder, file), "utf8"));
+  assert.match(read("errors"), /E42/);
+  assert.match(read("errors"), /提交前自检/);
+  assert.match(read("ddd"), /依赖方向/);
+  assert.match(read("fastapi"), /按幂等键去重/);
+  assert.match(read("fastapi"), /TestClient/);
+  assert.ok(read("fastapi").includes("[异常规范](errors.md)"));
+  assert.ok(!fs.existsSync(path.join(folder, "architecture.md")));
+  assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
+  assert.deepEqual(fs.readdirSync(folder).sort().map(file => fs.readFileSync(path.join(folder, file), "utf8")), snapshot);
+  facts.standards.fastapi = facts.standards.fastapi.replace("errors.md", "unknown.md");
+  // 新项目缺少被引用的规范时，在写首份文件之前返回缺项。
+  const empty = path.join(dir, "empty");
+  fs.mkdirSync(empty);
+  assert.match(generate("codex", empty, JSON.stringify(facts)).stderr, /unknown.md/);
+  assert.ok(!fs.existsSync(path.join(empty, "AGENTS.md")));
+});
+
+withProject("纯命令行项目按自己的选型生成规范", dir => {
+  const facts = JSON.parse(payload);
+  facts.stack = "Ruby 单文件命令行，存储在内存";
+  facts.architecture = "命令行入口调用纯函数";
+  facts.standard_keys = ["ruby"];
+  facts.standards = {
+    "tech-stack": "# 工具技术栈\n## 选型结论\nRuby。\n## 目录与编码约束\nbin 为 CLI 入口。\n## 命令入口\n在根目录运行 ruby test/test_sum.rb，目前未执行。\n## 依据\n用户确认。",
+    ruby: "# Ruby 规范\n适用场景：bin/ 的命令入口。\n## 编码约束\n输入解析与纯函数分离。\n## 验证方法\n用 Minitest 核对非法输入时的退出码。\n## 依据\n项目测试约定。",
+  };
+  assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".codex/standards")).sort(),
+    ["ai-output-understandability.md", "ruby.md", "tech-stack.md", "workflow.md"]);
 });

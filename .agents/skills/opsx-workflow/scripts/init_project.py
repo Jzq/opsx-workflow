@@ -41,6 +41,7 @@ def main():
         if dest.exists() and dest.read_bytes() != source.read_bytes():
             print(f"旧规范与现行规范有差异，请核对：{source}，{dest}")
         write_new(source, dest)
+    write_new(references / "workflow.md", standards / "workflow.md")
     write_new(references / "standards/karpathy.md", config_dir / "karpathy.md")
     write_new(references / "standards/ai-output-understandability.md", standards / "ai-output-understandability.md")
 

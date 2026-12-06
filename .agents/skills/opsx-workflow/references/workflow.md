@@ -8,7 +8,7 @@
 2. **架构与规划。** 在 `design.md` 记录关键设计及依据，在 `tasks.md` 为每项任务给出验收方式。自审后写 `STATUS: IN_PROGRESS` 并进入编码。只在有待决事项或指定评审点时用 `STATUS: PENDING_REVIEW`。前两阶段只写规划材料。
 3. **编码执行。** 行为变更依次执行 Red（失败测试）、Green（最小实现）、Refactor（重构并重测）。配置和文档通过其实际入口验证。逐项勾选任务并记录实际变更，完成前简述做了什么以及哪里最没把握，完成后写 `STATUS: DONE`。
 4. **质量门禁。** 在 `qa_report.md` 逐项对应验收标准、环境、证据，按适用范围运行项目检查和 GStack /qa、/review、/cso、/health、/investigate。失败写 `RESULT: FAIL`，回阶段 3 修复；依赖用户设备、权限或业务判断时写 `RESULT: NEEDS_USER_TEST`，给出最小操作和预期结果。全部通过才写 `RESULT: PASS`。每份文件只保留一个当前状态标记。
-5. **复盘改进与交付。** 从返工、用户纠正、漏测和现场故障追溯遗漏。针对本次根因优先复用或补回归测试、配置检查，验证旧样例能触发失败、修复后通过，并确认日常验证会执行。反复出现的协作偏差可提出规范改进。涉及团队审批权或业务规则时由用户决定。复盘新增代码、测试或配置时，先撤下旧 PASS，将任务重新标记为进行中，回阶段 3、4 取得新证据。无改进项可简记。在 `walkthrough.md` 记录验收证据、复盘结论及遗留问题，按实际授权更新文档、归档、提交或推送。按项目约定和授权使用 GStack /ship、/document-release、/checkpoint 收尾。
+5. **复盘改进与交付。** 从返工、用户纠正、漏测和现场故障追溯遗漏。针对本次根因优先复用或补回归测试、配置检查，验证旧样例能触发失败、修复后通过，并确认日常验证会执行。反复出现的协作偏差可提出规范改进。涉及团队审批权或业务规则时由用户决定。复盘新增代码、测试或配置时，先撤下旧 PASS，将任务重新标记为进行中，回阶段 3、4 取得新证据。无改进项可简记。在 `walkthrough.md` 记录验收证据、复盘结论及遗留问题，按实际授权更新文档、归档当前 change 并提交。所有 git commit 末尾按项目手册追加 Co-Authored-By 署名，核对实际提交信息、远端和分支后再推送。按项目约定和授权使用 GStack /ship、/document-release、/checkpoint 收尾。
 
 续接 OpenSpec 工作时先确认仓库和本次 change，进入其 `openspec/changes/<name>/` 阅读现有材料。多个 change 时以任务对应关系为准，仍有歧义再询问。项目采用状态文件时，沿用其状态路径、阶段编号和证据位置。
 
@@ -23,7 +23,7 @@
 
 ### 生成项目级开发手册
 
-初始化必须实际生成并检查项目手册。先取得项目用途、范围和技术栈：新项目通过对话确认，已有项目从源码、配置、CI、测试中取证。将结果整理为一个 JSON 对象，从标准输入交给生成器。字段 name、overview、stack、architecture、health、basis 均为字符串；standards 是“文件名（省略 .md）→ 完整 Markdown 正文”的对象。source_patterns 可列出已识别的相对源码路径，供阶段门禁使用。包含 tech-stack 总览和各实际技术的专项规范。例如 FastAPI、PostgreSQL、Vue 3 + Vite 项目分别写 fastapi、postgresql、vue 文档。每份规范写清适用场景、编码约束、验证方法。缺失的项目事实标记待定，禁止编造工具版本、通过的测试或部署配置。
+初始化必须实际生成并检查项目手册。先取得项目用途、范围和技术栈：新项目通过对话确认，已有项目从源码、配置、CI、测试中取证。将结果整理为一个 JSON 对象，从标准输入交给生成器。字段 name、overview、stack、architecture、health、basis 均为字符串；standards 是“文件名（省略 .md）→ 完整 Markdown 正文”的对象。developer 填项目确认的开发者用户名，优先从已有项目手册提取；缺失时可读取目标仓库的 git config user.name。生成后核对第五阶段的完整提交署名，Codex 使用 via Codex，Claude Code 使用 via Claude Code，已有项目明确约定的署名优先。source_patterns 可列出已识别的相对源码路径，供阶段门禁使用。包含 tech-stack 总览和各实际技术的专项规范。例如 FastAPI、PostgreSQL、Vue 3 + Vite 项目分别写 fastapi、postgresql、vue 文档。每份规范写清适用场景、编码约束、验证方法。缺失的项目事实标记待定，禁止编造工具版本、通过的测试或部署配置。
 
 - Codex 在项目中运行 python3 <技能目录>/scripts/render_project.py codex <项目目录>。
 - Claude 项目技能运行 python3 <项目目录>/.claude/skills/opsx-workflow/scripts/render_project.py claude <项目目录>。Claude 插件技能使用插件的 scripts/render-project-guide.py。

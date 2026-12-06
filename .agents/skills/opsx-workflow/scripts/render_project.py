@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -70,6 +71,36 @@ phases = re.findall(r"^([1-5])\. \*\*(.+?)。\*\* (.+)$", rules, re.M)
 if [n for n, _, _ in phases] != list("12345"):
     parser.error("流程参考缺少完整五阶段，请合并项目的 workflow.md")
 section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{content}" for n, title, content in phases)
+# 已有手写提交规范优先。旧调用可以省略开发者，按目标仓库的 Git 身份解析。
+manual = before + after
+host = "Claude Code" if claude else "Codex"
+delivery = "- **归档与推送**：QA 通过后按授权归档当前 change，核对待提交文件并提交。推送前用 `git log -1 --format=%B` 核对实际提交信息末行的署名，确认远端和分支后再推送。"
+if not re.search(r"^.*(?:提交|commit).*Co-Authored-By:[ \t]+[^\s`]", manual, re.M | re.I):
+    trailer_pattern = r"`(Co-Authored-By: [^`\r\n]+)`"
+    # 兼容旧版项目资料中已经明确写入的完整署名。
+    agreed = re.search(trailer_pattern, stack)
+    developer = data.get("developer")
+    if developer is not None:
+        developer = field("developer")
+        if len(developer.splitlines()) != 1 or "`" in developer:
+            parser.error("开发者用户名必须为单行文本且不含反引号")
+    if not agreed and not developer:
+        try:
+            git = subprocess.run(["git", "config", "--get", "user.name"], cwd=root,
+                                 capture_output=True, text=True, check=False)
+            developer = git.stdout.strip() if git.returncode == 0 else ""
+        except FileNotFoundError:
+            developer = ""
+    if agreed:
+        trailer = agreed.group(1)
+    elif developer and len(developer.splitlines()) == 1 and "`" not in developer:
+        trailer = f"Co-Authored-By: {developer} via {host}"
+    else:
+        trailer = f"Co-Authored-By: <开发者用户名> via {host}"
+    delivery += f"\n- **提交规范**：所有 git commit 末尾加 `{trailer}`"
+    if "<开发者用户名>" in trailer:
+        delivery += "。提交前确认开发者用户名并替换占位符。"
+section += "\n\n" + delivery
 host_rules = "在当前会话按验收证据推进。跨会话时，在本次 change 记录下一步、阻塞条件和已有证据。"
 if not claude:
     goals = workflow.with_name("goals.md").read_text(encoding="utf-8").strip()
@@ -198,6 +229,8 @@ if re.search(r"^## ", manual, re.M):
                 heading = part.partition("\n")[0]
                 if heading.startswith("### ") and heading.split("：")[0] not in manual:
                     distinct.append(part.strip())
+                elif heading.startswith("### 阶段 5："):
+                    distinct.append("#### 阶段 5 交付补充\n\n" + delivery)
     body = start + "\n" + "\n\n".join(distinct) + "\n" + end
 result = (before.rstrip() + "\n\n" if before.strip() else "") + body + (after if after.startswith("\n") else "\n" + after)
 guide.write_text(result, encoding="utf-8")

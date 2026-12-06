@@ -15,15 +15,15 @@ function runScript(script, flags = [], stdio = "inherit") {
   });
 }
 
-// 已分发的 2.2.0 技能文件只有原样未改时才升级，项目维护的规则优先。
+// 已分发的技能文件只有原样未改时才升级，项目维护的规则优先。
 const previousSkillHashes = {
-  ".agents/skills/opsx-workflow/SKILL.md": "80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49",
-  ".agents/skills/opsx-workflow/references/workflow.md": "c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528",
-  ".agents/skills/opsx-workflow/references/presets/full.json": "9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a",
-  ".agents/skills/opsx-workflow/scripts/init_project.py": "b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998",
-  ".agents/skills/opsx-workflow/scripts/phase-detector.js": "9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23",
-  ".agents/skills/opsx-workflow/scripts/render_project.py": "d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e",
-  "templates/claude-project-skill.md": "328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9"
+  ".agents/skills/opsx-workflow/SKILL.md": ["80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49"],
+  ".agents/skills/opsx-workflow/references/workflow.md": ["c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528", "947b8d4f6463c97d110b3609e1ffbcde9adfcf4ade3bc54618698edb1eff9240"],
+  ".agents/skills/opsx-workflow/references/presets/full.json": ["9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a"],
+  ".agents/skills/opsx-workflow/scripts/init_project.py": ["b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998"],
+  ".agents/skills/opsx-workflow/scripts/phase-detector.js": ["9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23"],
+  ".agents/skills/opsx-workflow/scripts/render_project.py": ["d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e", "2461ef616c80afa52267cb43e8bb5b068d30f996b5f6a1809bba3ff45a905888"],
+  "templates/claude-project-skill.md": ["328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9"]
 };
 
 function copyMissing(source, destination) {
@@ -34,7 +34,7 @@ function copyMissing(source, destination) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
     const expected = previousSkillHashes[source];
-    if (expected && createHash("sha256").update(fs.readFileSync(out)).digest("hex") === expected) {
+    if (expected && expected.includes(createHash("sha256").update(fs.readFileSync(out)).digest("hex"))) {
       fs.copyFileSync(path.join(root, source), out);
     }
   }

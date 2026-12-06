@@ -224,7 +224,7 @@ const generators = {
   claude: path.join(root, "scripts/render-project-guide.py"),
 };
 const payload = JSON.stringify({
-  name: "示例项目", overview: "验证生成器", stack: "Python 3.12 + FastAPI", architecture: "单体应用",
+  name: "示例项目", developer: "jizhiqiang", overview: "验证生成器", stack: "Python 3.12 + FastAPI", architecture: "单体应用",
   health: "本地 pytest", basis: "用户确认",
   standards: { "tech-stack": "# 技术栈规范\n\nFastAPI", fastapi: "# FastAPI 规范\n\n按官方写法。" },
 });
@@ -297,6 +297,10 @@ for (const platform of ["claude", "codex"]) {
       render();
       const guide = codex ? "AGENTS.md" : "CLAUDE.md";
       const text = read(guide);
+      const delivery = text.split("### 阶段 5：")[1].split("\n## ")[0];
+      const signature = "Co-Authored-By: jizhiqiang via " + (codex ? "Codex" : "Claude Code");
+      assert.ok(delivery.includes("- **提交规范**：所有 git commit 末尾加 `" + signature + "`"));
+      assert.match(delivery, /归档.*提交.*git log -1 --format=%B.*推送/);
       const headings = [...text.matchAll(/^## (.+)$/gm)].map(match => match[1]);
       assert.deepEqual(headings, ["项目概述", "编码原则（Karpathy 四原则）", "规范文档（按需阅读）",
         "AI 产出可理解性规范", "开发流程分级", "完整五阶段开发流程", "架构约束", "项目信息", "Health Stack"]);
@@ -353,4 +357,21 @@ withProject("旧 Codex 规范、共享状态和手写手册升级后仍生效", 
   assert.equal(config.detection.state_file.path, ".codex/phase-state.json");
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, config.detection.state_file.path))).phase, 4);
   assert.equal(fs.readFileSync(path.join(dir, ".codex/standards/errors.md"), "utf8"), "# 团队错误码\n使用 E42\n");
+});
+
+withProject("手写第五阶段升级时补足交付规则，保留团队指定署名", dir => {
+  const guide = path.join(dir, "AGENTS.md");
+  const original = "# 团队手册\n\n## 完整五阶段开发流程\n\n### 阶段 5：团队交付\n先通知值班同事。\n";
+  for (const custom of [false, true]) {
+    const teamRule = "- **提交规范**：所有 git commit 末尾加 `Co-Authored-By: team via Codex`";
+    fs.writeFileSync(guide, original + (custom ? teamRule + "\n" : ""));
+    assert.equal(generate("codex", dir).status, 0);
+    const result = fs.readFileSync(guide, "utf8");
+    assert.ok(result.includes(original));
+    assert.ok(result.includes("git log -1 --format=%B"));
+    assert.ok(result.includes(custom ? teamRule : "Co-Authored-By: jizhiqiang via Codex"));
+    assert.equal((result.match(/Co-Authored-By:/g) || []).length, 1);
+    assert.equal(generate("codex", dir).status, 0);
+    assert.equal(fs.readFileSync(guide, "utf8"), result);
+  }
 });

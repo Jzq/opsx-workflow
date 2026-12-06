@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.2.0 (2026-12-06)
+
+项目更名为 opsx-workflow，同一插件（注册名仍为 `dev-flow`）和技能同时支持 Claude Code 与 Codex。
+
+### Codex 适配
+
+- 新增 `.codex-plugin/plugin.json`：Codex 从同一 marketplace 安装插件，加载 Codex 版技能（`.agents/skills/`）和两端共用的 `hooks/hooks.json`
+- `hooks/hooks.json`：PreToolUse 增加 `apply_patch` 匹配（Codex 的文件修改统一走 apply_patch），非工具事件去掉空的 matcher
+- `scripts/phase-detector.js`：阶段配置依次读取 `.claude/phase-config.json`、`.codex/phase-config.json`
+- 新增 `scripts/hook-event.js`：从标准输入读取事件；没有 `CLAUDE_PROJECT_DIR` 时按事件 `cwd` 向上查找项目根；按宿主格式输出 `hookSpecificOutput`
+- `scripts/phase-guard.js`：解析 apply_patch 补丁中的文件路径，按 Edit/Write 规则和 `source_only` 判断
+- Codex 技能自带门禁脚本和 `codex-hooks.json` 模板：技能复制进项目时，`init_project.py` 把守卫合并登记到 `.codex/hooks.json`（保留项目已有 hooks）并安装 `.codex/phase-config.json`（已有 `.claude/phase-config.json` 时不重复安装）；技能位于插件内时门禁由插件提供，不再登记
+- `bin/opsx-workflow install codex <项目>`：整体安装技能目录后执行项目内的 `init_project.py`
+- Codex 的项目级和插件 hooks 都需要项目或插件在 Codex 中受信任后才运行
+- Codex 沙箱把项目内的 `.agents/`、`.codex/` 设为只读：技能初始化写入这两个目录时需由用户在终端运行命令或批准提权，写入被拒则报告缺失项，不改放到其他目录
+
+### 流程与技能
+
+- 分流、确认点、状态标记和复盘规则抽到共用的 `references/workflow.md`，Claude 与 Codex 技能都读取它；新增 `references/goals.md`（Codex Goal 条件）。Claude `SKILL.md` 精简为搭建步骤和使用说明，`templates/CLAUDE.md` 改为引用 `@.claude/standards/workflow.md`
+- 阶段定义更新：无活跃 change 时进入阶段 3（小修直接验证）；新增"等待必需的用户验收"（`RESULT: NEEDS_USER_TEST`）和"等待本轮 QA 证据"两个阶段 4 状态；阶段 4 一律拦截 `git commit`，QA 通过（`RESULT: PASS`）进入阶段 5 后才按授权提交；归档和 ship 在阶段 1–4 拦截；各阶段 reminder 同步改写
+- 新增"初始化项目技术栈"：新项目先向用户确认选型，已有项目从代码识别，写入 `.claude/standards/tech-stack.md` 或 `.agents/standards/tech-stack.md`
+- 新增项目手册生成器 `scripts/render-project-guide.py`（Codex 技能内为 `scripts/render_project.py`）：按 JSON 输入生成根文档中工具管理的区块和专项规范；技术栈规范在 Claude Code 用 `@` 自动加载、在 Codex 标明必读；根文档已有五阶段时不再重复展开，重复执行只更新该区块
+- `templates/standards/ai-output-understandability.md` 新增"复盘与防复发"
+- `bin/opsx-workflow` 重写：`install codex|claude [项目]`、`init`、`detect`、`validate`、`check-deps`；`install claude` 可带 `--preset minimal|full`；重复执行只补缺失文件，保留项目已有规则
+- 新增 `templates/claude-project-skill.md`：安装到 `.claude/skills/opsx-workflow/` 的项目级 Claude 技能
+- `validate-setup.js`：配置文件 JSON 解析失败计入 errors，`valid` 为 false
+
+### 文档与测试
+
+- README / README-zh：按新项目名重写安装说明，补充 Codex 的两种安装方式、信任前提和平台限制
+- 新增 `test/test-workflow.js`：覆盖预设分流、两端安装与升级、Codex 事件格式的门禁、hooks 登记合并、插件上下文和生成器；清单与 hooks 注册测试补充 Codex 断言
+
 ## 2.1.0 (2026-11-06)
 
 新增 AI 产出可理解性规范——瓶颈从"生产"转向"理解"，交付物必须为人看懂而优化（源自 Karpathy "理解瓶颈" 观点）：

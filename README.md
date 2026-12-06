@@ -1,10 +1,28 @@
-# dev-flow
+# opsx-workflow
 
 [中文文档](README-zh.md)
 
-A Claude Code plugin for config-driven five-phase automated development workflow.
+A five-phase development workflow for Claude Code and Codex, shipped as one plugin (`dev-flow`) or as a skill installed into a project.
 
-## Install
+## Install the skill and initialize a project
+
+From the cloned repository, choose your platform and run one command. Without a path it uses the current directory.
+
+```bash
+node bin/opsx-workflow install codex /path/to/project
+node bin/opsx-workflow install claude /path/to/project
+```
+
+Both install the project skill `opsx-workflow`. Invoke `$opsx-workflow` in Codex or `/opsx-workflow` in Claude Code. After installing, invoke the skill and say "initialize the project": a new project first confirms the tech stack and then writes the tech-stack spec and project handbook; an existing project is read from its code. For a Claude Code project that does not use OpenSpec, append `--preset minimal`.
+
+- Codex: the skill is copied to `.agents/skills/opsx-workflow/`, `AGENTS.md`, `.agents/standards/`, and `.codex/phase-config.json` are created or completed, and the phase guards are registered in `.codex/hooks.json`. Hooks run once the project is trusted in Codex; review them in `/hooks`. A project shared with Claude keeps `.claude/phase-config.json`.
+- Claude Code: config, standards, and the project skill are written under `.claude/`. Automatic hooks come from the plugin below.
+
+Running it again only adds missing files and keeps existing rules, hooks, and hand-maintained content.
+
+## Plugin installation
+
+Claude Code:
 
 ```bash
 # Add marketplace
@@ -14,11 +32,20 @@ A Claude Code plugin for config-driven five-phase automated development workflow
 /plugin install dev-flow@jzq-marketplace
 ```
 
+Codex:
+
+```bash
+codex plugin marketplace add Jzq/jzq-marketplace
+codex plugin add dev-flow@jzq-marketplace
+```
+
+Both hosts share `hooks/hooks.json`. Codex loads the Codex skill through `.codex-plugin/plugin.json`; plugin hooks run after they are trusted.
+
 ## What It Does
 
 Once installed, the plugin automatically:
 
-- **Guards tool usage** by development phase (blocks source editing in planning, blocks commits when QA fails, etc.)
+- **Guards tool usage** by development phase (blocks source editing in planning, blocks commits when QA fails, etc.). Codex edits go through `apply_patch`, judged by the file paths in the patch
 - **Injects phase context** on every prompt so the agent knows what's allowed
 - **Injects legibility reminders** with each phase (controlled language, confidence labels, a "what I did / what I'm least sure of" self-report before DONE)
 - **Validates environment** on session start (checks for required tools)
@@ -26,10 +53,11 @@ Once installed, the plugin automatically:
 
 ## Usage
 
-In any Claude Code session with the plugin loaded:
+In a session with the plugin loaded:
 
 ```
-/dev-flow:opsx-workflow
+/dev-flow:opsx-workflow      # Claude Code
+$dev-flow:opsx-workflow      # Codex
 ```
 
 Then tell it what to do:
@@ -46,6 +74,17 @@ Or with options:
 
 The plugin will generate `phase-config.json` and project-specific files. Hooks activate automatically.
 
+## Codex
+
+Pick one of two installations:
+
+- **Plugin** (commands above): invoke `$dev-flow:opsx-workflow`. The skill writes `AGENTS.md`, `.agents/standards/`, and `.codex/phase-config.json` for the project; the guards come from the plugin hooks and are trusted once in `/hooks`.
+- **Standalone skill**: run `node bin/opsx-workflow install codex <project>`, or copy the [Codex skill folder](.agents/skills/opsx-workflow/SKILL.md) into the target repository's `.agents/skills/` and invoke `$opsx-workflow`. The guards are registered in the project's `.codex/hooks.json`, travel with the repository, and run once the project is trusted.
+
+Both work for instruction-driven projects. The Codex sandbox keeps `.agents/` and `.codex/` read-only: the CLI install runs from a terminal, and when Codex runs the skill initialization itself you approve its writes to these two directories. Codex hook commands use a Unix shell and switch to the git root before running; Windows and operations started from a subdirectory of a non-git project are not covered.
+
+For existing Claude projects, invoke the Claude skill to merge workflow updates. CLI initialization only adds missing files. When sharing a worktree across OpenSpec changes, set `OPSX_CHANGE` to the active change name.
+
 ## Five Phases
 
 | Phase | Name | Description |
@@ -54,7 +93,7 @@ The plugin will generate `phase-config.json` and project-specific files. Hooks a
 | 2 | Task Planning | Break down into tasks, define acceptance criteria |
 | 3 | Coding Execution | Implement with TDD discipline |
 | 4 | Quality Gate | Run tests, lint, review - no shortcuts |
-| 5 | Commit & Archive | Clean commit, update docs, archive |
+| 5 | Retrospective & delivery | Verify regression coverage, rerun QA after changes, and deliver within authorization |
 
 ## Detection Strategies
 
@@ -66,9 +105,11 @@ The plugin will generate `phase-config.json` and project-specific files. Hooks a
 
 ```
 opsx-workflow/
-├── .claude-plugin/plugin.json    # Plugin manifest
-├── hooks/hooks.json              # Hook registration
-├── skills/opsx-workflow/SKILL.md # Skill definition
+├── .claude-plugin/plugin.json    # Claude Code plugin manifest
+├── .codex-plugin/plugin.json     # Codex plugin manifest
+├── hooks/hooks.json              # Hook registration shared by both hosts
+├── skills/opsx-workflow/SKILL.md # Claude Code skill
+├── .agents/skills/opsx-workflow/ # Codex skill (scripts, references, codex-hooks.json)
 ├── scripts/                      # Hook scripts + utilities
 ├── templates/                    # Config templates + presets
 │   ├── presets/full.json         # Full preset (OpenSpec + GStack + Superpowers)
@@ -79,7 +120,7 @@ opsx-workflow/
 ## Development
 
 ```bash
-npm test    # Run all tests (64 tests)
+npm test    # Run all tests
 ```
 
 ## License

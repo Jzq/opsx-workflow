@@ -11,6 +11,7 @@
  *   - file_missing: 检查文件不存在（反向检查）
  */
 
+const { readHookEvent, projectRoot, writeHookOutput } = require("./hook-event");
 const { execSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -53,7 +54,8 @@ function runCheck(check, projectDir) {
 }
 
 function main() {
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const event = readHookEvent();
+  const projectDir = projectRoot(event);
   const config = loadConfig(projectDir);
 
   const checks = (config && config.environment && config.environment.checks) || [];
@@ -105,7 +107,7 @@ function main() {
     optionalFailed.forEach((r) => (context += `  ${r.name}\n`));
   }
 
-  process.stdout.write(JSON.stringify({ additionalContext: context }) + "\n");
+  writeHookOutput("SessionStart", { additionalContext: context });
 }
 
 main();

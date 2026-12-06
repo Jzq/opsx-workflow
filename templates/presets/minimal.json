@@ -4,11 +4,11 @@
 
   "pipeline": {
     "phases": {
-      "1": { "name": "需求澄清", "description": "需求澄清与方案设计", "superpowers": false, "reminder": "proposal.md 用白话写清需求边界；用户原话与 AI 推断分开列出；待确认问题单独成节" },
-      "2": { "name": "任务规划", "description": "任务规划与确认", "superpowers": false, "reminder": "design.md 先结论后细节，架构图/流程图按需；tasks.md 每任务有验收标准和验证方式" },
-      "3": { "name": "编码执行", "description": "编码执行与迭代", "superpowers": true, "reminder": "勾任务时补一行实际变更；全部 DONE 前必须输出：三句话说明做了什么 + 哪里最没把握/未验证" },
-      "4": { "name": "质量门禁", "description": "质量门禁校验", "superpowers": true, "reminder": "qa_report.md 末尾加置信度声明：已验证/静态分析/未验证/推测 分档列出，不得虚构测试结果" },
-      "5": { "name": "提交归档", "description": "提交归档与清理", "superpowers": true, "reminder": "生成 walkthrough.md（变更概述/系统变化/验证结果/遗留问题）；commit message 必须人能一遍读懂" }
+      "1": { "name": "需求澄清", "description": "明确结果、验收证据和授权范围", "superpowers": false, "reminder": "区分需求与推断。待决事项解决后可进入设计，用户指定的评审点优先。" },
+      "2": { "name": "架构与规划", "description": "设计与任务自审", "superpowers": false, "reminder": "自审通过进入编码。有实质性待决事项或指定评审点时才等待用户。" },
+      "3": { "name": "编码执行", "description": "实现并验证", "superpowers": true, "reminder": "小修直接验证；完整任务逐项记录变更，完成后进入质量门禁。" },
+      "4": { "name": "质量门禁", "description": "逐项核验需求与证据", "superpowers": true, "reminder": "记录验证环境和证据。失败回编码；需要用户设备、权限或业务判断时记录最小验收操作。" },
+      "5": { "name": "复盘改进与交付", "description": "验证防复发措施后按授权交付", "superpowers": true, "reminder": "复盘返工和漏测。用失败样例验证回归测试或配置检查；有新改动则撤下旧 PASS，回编码并重新 QA。在 walkthrough 中记录证据，按已有授权交付。" }
     }
   },
 
@@ -30,7 +30,7 @@
   "guard": {
     "rules": [
       { "phases": [1, 2], "tools": ["Edit", "Write"], "source_only": true, "reason": "需求/规划阶段禁止编辑源码，请先完成方案设计" },
-      { "phases": [4], "tools": ["Bash"], "command_pattern": "^git\\s+commit", "when_qa_failed": true, "reason": "QA 未通过，禁止提交，请返回编码阶段修复" }
+      { "phases": [4], "tools": ["Bash"], "command_pattern": "^git\\s+commit", "reason": "待 QA 通过并完成复盘后按授权提交" }
     ],
     "skill_rules": [],
     "dangerous_commands": {

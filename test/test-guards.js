@@ -33,12 +33,11 @@ function runGuard(projectDir, toolName, toolInput) {
     ...process.env,
     CLAUDE_PROJECT_DIR: projectDir,
     CLAUDE_PLUGIN_ROOT: pluginRoot,
-    TOOL_NAME: toolName,
-    TOOL_INPUT: typeof toolInput === "string" ? toolInput : JSON.stringify(toolInput),
   };
   try {
     const output = execSync(`node "${path.join(SCRIPTS_DIR, "phase-guard.js")}"`, {
       encoding: "utf-8",
+      input: JSON.stringify({ tool_name: toolName, tool_input: toolInput, cwd: projectDir }),
       env,
       timeout: 5000,
     });
@@ -95,16 +94,16 @@ console.log("\n=== 测试 phase-guard.js ===\n");
 
 // --- 危险命令拦截 ---
 
-test("危险命令 rm -rf / 应被拦截 (exit 1)", () => {
+test("危险命令 rm -rf / 应被拦截 (exit 2)", () => {
   const dir = createFixture("guard-danger", makeStateConfig(3));
   const result = runGuard(dir, "Bash", { command: "rm -rf /" });
-  assert.equal(result.exitCode, 1, "危险命令应该 exit 1");
+  assert.equal(result.exitCode, 2, "危险命令应该 exit 2");
 });
 
 test("强推主分支应被拦截", () => {
   const dir = createFixture("guard-force-push", makeStateConfig(5));
   const result = runGuard(dir, "Bash", { command: "git push --force origin main" });
-  assert.equal(result.exitCode, 1, "强推主分支应该 exit 1");
+  assert.equal(result.exitCode, 2, "强推主分支应该 exit 2");
 });
 
 // --- allow 路径 ---
@@ -114,7 +113,7 @@ test("阶段3 编辑源码应被允许", () => {
   const result = runGuard(dir, "Edit", { file_path: "/project/src/main.js" });
   assert.equal(result.exitCode, 0, "阶段3编辑源码应该被允许");
   const parsed = JSON.parse(result.output);
-  assert.ok(!parsed.permissionDecision, "不应该有 deny 决策");
+  assert.ok(!parsed.hookSpecificOutput?.permissionDecision, "不应该有 deny 决策");
 });
 
 test("阶段5 git commit 应被允许", () => {
@@ -135,14 +134,14 @@ test("阶段1 编辑源码文件应被拒绝", () => {
   const dir = createFixture("guard-deny-edit-p1", makeStateConfig(1));
   const result = runGuard(dir, "Edit", { file_path: "/project/src/main.js" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "阶段1编辑源码应该被拒绝");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "阶段1编辑源码应该被拒绝");
 });
 
 test("阶段2 编辑源码文件应被拒绝", () => {
   const dir = createFixture("guard-deny-edit-p2", makeStateConfig(2));
   const result = runGuard(dir, "Write", { file_path: "/project/src/app.js" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "阶段2写入源码应该被拒绝");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "阶段2写入源码应该被拒绝");
 });
 
 // --- source_patterns 边界 ---
@@ -167,7 +166,7 @@ test("带前导 / 的模式也应正确拦截（回归：/frontend/src/ 曾导�
   const dir = createFixture("guard-leading-slash", config);
   const result = runGuard(dir, "Edit", { file_path: "/project/frontend/src/app.js" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "前导 / 模式应能拦截源码编辑");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "前导 / 模式应能拦截源码编辑");
 });
 
 test("带前导 / 的模式对相对路径同样生效", () => {
@@ -176,7 +175,7 @@ test("带前导 / 的模式对相对路径同样生效", () => {
   const dir = createFixture("guard-leading-slash-rel", config);
   const result = runGuard(dir, "Write", { file_path: "backend/app/main.py" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "前导 / 模式应能拦截相对路径写入");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "前导 / 模式应能拦截相对路径写入");
 });
 
 test("full.json 预设的 source_patterns 应能拦截源码编辑（预设回归）", () => {
@@ -188,7 +187,7 @@ test("full.json 预设的 source_patterns 应能拦截源码编辑（预设回�
   const dir = createFixture("guard-full-preset", config);
   const result = runGuard(dir, "Edit", { file_path: "/project/backend/app/main.py" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "full.json 预设应能拦截源码编辑");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "full.json 预设应能拦截源码编辑");
 });
 
 test("编辑 .claude/ 下文件应被允许（即使阶段1）", () => {
@@ -205,7 +204,7 @@ test("QA 失败时 git commit 应被拒绝", () => {
   const dir = createFixture("guard-qa-fail-commit", config);
   const result = runGuard(dir, "Bash", { command: "git commit -m 'test'" });
   const parsed = JSON.parse(result.output);
-  assert.equal(parsed.permissionDecision, "deny", "QA失败时git commit应该被拒绝");
+  assert.equal(parsed.hookSpecificOutput?.permissionDecision, "deny", "QA失败时git commit应该被拒绝");
 });
 
 test("QA 通过时 git commit 应被允许", () => {

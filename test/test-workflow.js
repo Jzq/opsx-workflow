@@ -1,0 +1,288 @@
+const assert = require("node:assert/strict");
+const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const root = path.join(__dirname, "..");
+const cli = path.join(root, "bin/opsx-workflow");
+
+function withProject(name, run) {
+  test(name, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opsx project "));
+    try {
+      run(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+function hook(dir, script, event, env = {}) {
+  const output = execFileSync(process.execPath, [path.join(root, "scripts", script)], {
+    cwd: dir, input: JSON.stringify({ cwd: dir, ...event }), encoding: "utf8",
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, OPSX_CHANGE: "", ...env },
+  });
+  return JSON.parse(output);
+}
+
+withProject("实际预设按小修、设计、QA 和复盘重测切换", (dir) => {
+  execFileSync(process.execPath, [cli, "init", dir, "--preset", "full"]);
+  const detect = () => JSON.parse(execFileSync(process.execPath, [cli, "detect", dir])).phase;
+  const edit = { tool_name: "Edit", tool_input: { file_path: path.join(dir, "backend/app/main.py") } };
+  const commit = { tool_name: "Bash", tool_input: { command: "git commit -m fix" } };
+  const guard = (event) => hook(dir, "phase-guard.js", event);
+  assert.equal(detect(), 3);
+  assert.deepEqual(guard(edit), {});
+  const change = path.join(dir, "openspec/changes/fix");
+  fs.mkdirSync(change, { recursive: true });
+  const write = (file, line) => fs.writeFileSync(path.join(change, file), line);
+  assert.equal(detect(), 1);
+  assert.equal(guard(edit).hookSpecificOutput.permissionDecision, "deny");
+  write("proposal.md", "STATUS: APPROVED");
+  write("tasks.md", "STATUS: PENDING_REVIEW");
+  assert.equal(detect(), 2);
+  write("tasks.md", "STATUS: IN_PROGRESS");
+  assert.equal(detect(), 3);
+  write("tasks.md", "STATUS: DONE");
+  for (const report of ["", "RESULT: FAIL", "RESULT: NEEDS_USER_TEST"]) {
+    write("qa_report.md", report);
+    assert.equal(detect(), 4);
+    assert.equal(guard(commit).hookSpecificOutput.permissionDecision, "deny");
+  }
+  write("qa_report.md", "RESULT: PASS");
+  assert.equal(detect(), 5);
+  assert.deepEqual(guard(commit), {});
+  write("qa_report.md", "复盘发现漏测，需重验");
+  write("tasks.md", "STATUS: IN_PROGRESS");
+  assert.equal(detect(), 3);
+  write("tasks.md", "STATUS: DONE");
+  assert.equal(detect(), 4);
+  write("qa_report.md", "RESULT: PASS");
+  assert.equal(detect(), 5);
+  fs.mkdirSync(path.join(dir, "openspec/changes/other"));
+  assert.equal(detect(), 1);
+  const selected = hook(dir, "phase-reminder.js", {}, { OPSX_CHANGE: "fix" });
+  assert.match(selected.hookSpecificOutput.additionalContext, /阶段5/);
+});
+
+withProject("minimal 重复初始化保留既有规则和状态", (dir) => {
+  const init = () => execFileSync(process.execPath, [cli, "init", dir, "--preset", "minimal"]);
+  init();
+  fs.writeFileSync(path.join(dir, "CLAUDE.md"), "项目指定的评审点");
+  fs.writeFileSync(path.join(dir, ".claude/phase-state.json"), JSON.stringify({ phase: 4 }));
+  init();
+  assert.equal(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8"), "项目指定的评审点");
+  assert.equal(JSON.parse(execFileSync(process.execPath, [cli, "detect", dir])).phase, 4);
+});
+
+withProject("Claude 安装可选 minimal 预设", (dir) => {
+  execFileSync(process.execPath, [cli, "install", "claude", dir, "--preset", "minimal"]);
+  const config = JSON.parse(fs.readFileSync(path.join(dir, ".claude/phase-config.json"), "utf8"));
+  assert.equal(config.detection.strategy, "state-file");
+  assert.ok(fs.existsSync(path.join(dir, ".claude/skills/opsx-workflow/SKILL.md")));
+  assert.equal(fs.existsSync(path.join(dir, ".claude/hooks/check-gstack.sh")), false);
+});
+
+withProject("独立复制的 Codex 技能可初始化项目并保留既有指令", (dir) => {
+  const skill = path.join(dir, ".agents/skills/opsx-workflow");
+  fs.cpSync(path.join(root, ".agents/skills/opsx-workflow"), skill, { recursive: true });
+  const init = () => execFileSync("python3", [path.join(skill, "scripts/init_project.py"), dir]);
+  init();
+  const instructions = path.join(dir, "AGENTS.md");
+  const generated = fs.readFileSync(instructions, "utf8");
+  assert.match(generated, /RESULT: NEEDS_USER_TEST/);
+  assert.match(generated, /Codex Goal/);
+  fs.appendFileSync(instructions, "\n本项目要求设计评审。\n");
+  const existing = fs.readFileSync(instructions);
+  init();
+  assert.deepEqual(fs.readFileSync(instructions), existing);
+  assert.equal(fs.existsSync(path.join(dir, ".claude")), false);
+});
+
+// 技能作为插件安装时门禁由插件 hooks 提供，项目内不再注册一份。
+withProject("插件内的 Codex 技能只安装指令和阶段配置", (dir) => {
+  const plugin = path.join(dir, "plugin");
+  fs.mkdirSync(path.join(plugin, ".claude-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(plugin, ".claude-plugin/plugin.json"), '{"name":"dev-flow"}');
+  fs.cpSync(path.join(root, ".agents/skills/opsx-workflow"), path.join(plugin, ".agents/skills/opsx-workflow"), { recursive: true });
+  const project = path.join(dir, "project");
+  fs.mkdirSync(project);
+  const output = execFileSync("python3", [path.join(plugin, ".agents/skills/opsx-workflow/scripts/init_project.py"), project], { encoding: "utf8" });
+  assert.match(output, /插件 hooks/);
+  assert.ok(fs.existsSync(path.join(project, "AGENTS.md")));
+  assert.ok(fs.existsSync(path.join(project, ".codex/phase-config.json")));
+  assert.equal(fs.existsSync(path.join(project, ".codex/hooks.json")), false);
+  assert.equal(fs.existsSync(path.join(project, ".agents/skills")), false);
+});
+
+withProject("Codex 安装为已有项目补齐规范，保留用户内容和定制文件", (dir) => {
+  const guide = path.join(dir, "AGENTS.md");
+  fs.writeFileSync(guide, "# 项目规则\n设计须确认。\n");
+  const install = () => execFileSync(process.execPath, [cli, "install", "codex", dir]);
+  install();
+  const generated = fs.readFileSync(guide, "utf8");
+  assert.ok(generated.startsWith("# 项目规则\n设计须确认。\n"));
+  for (const name of ["karpathy.md", ...fs.readdirSync(path.join(root, "templates/standards"))]) {
+    const relative = ".agents/standards/" + name;
+    assert.ok(generated.includes("(" + relative + ")"));
+    assert.ok(fs.statSync(path.join(dir, relative)).size > 0);
+  }
+  const errors = path.join(dir, ".agents/standards/errors.md");
+  fs.writeFileSync(errors, "项目自定义错误码");
+  install();
+  assert.equal(fs.readFileSync(errors, "utf8"), "项目自定义错误码");
+  assert.equal(fs.readFileSync(guide, "utf8"), generated);
+});
+
+for (const [platform, relative] of [
+  ["codex", ".agents/skills/opsx-workflow/references/workflow.md"],
+  ["claude", ".claude/standards/workflow.md"],
+]) {
+  withProject(platform + " 安装及升级保留项目定制并提供技术栈生成规则", dir => {
+    const doc = path.join(dir, relative);
+    fs.mkdirSync(path.dirname(doc), { recursive: true });
+    fs.writeFileSync(doc, "# 项目自定义流程\n");
+    const install = () => execFileSync(process.execPath, [cli, "install", platform, dir]);
+    install();
+    const rules = fs.readFileSync(doc, "utf8");
+    assert.ok(rules.startsWith("# 项目自定义流程"));
+    assert.match(rules, /新项目必须向用户提问并等待答复/);
+    assert.match(rules, /已有项目直接根据当前代码识别技术栈/);
+    assert.ok(rules.includes(platform === "codex" ? ".agents/standards/tech-stack.md" : ".claude/standards/tech-stack.md"));
+    install();
+    assert.equal(fs.readFileSync(doc, "utf8"), rules);
+  });
+}
+
+// 模拟 Codex：没有 CLAUDE_PROJECT_DIR，事件 cwd 可能是子目录，hook 命令先切到项目根。
+function codexHook(dir, script, event, cwd = dir) {
+  const { CLAUDE_PROJECT_DIR, ...env } = process.env;
+  return spawnSync(process.execPath, [path.join(dir, ".agents/skills/opsx-workflow/scripts", script)], {
+    cwd: dir, input: JSON.stringify({ session_id: "s", cwd, ...event }), encoding: "utf8", env,
+  });
+}
+
+withProject("Codex 门禁按 Codex 事件拦截 apply_patch、提交和危险命令", (dir) => {
+  execFileSync(process.execPath, [cli, "install", "codex", dir]);
+  const hook = (script, event, cwd) => codexHook(dir, script, event, cwd);
+  const decision = (run) => JSON.parse(run.stdout).hookSpecificOutput?.permissionDecision;
+  const patch = (file) => ({
+    tool_name: "apply_patch",
+    tool_input: { command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch` },
+  });
+  const change = path.join(dir, "openspec/changes/fix");
+  fs.mkdirSync(change, { recursive: true });
+  const planning = hook("phase-guard.js", { hook_event_name: "PreToolUse", ...patch("backend/app/main.py") }, path.join(dir, "backend"));
+  assert.equal(decision(planning), "deny");
+  assert.equal(decision(hook("phase-guard.js", { hook_event_name: "PreToolUse", ...patch("openspec/changes/fix/design.md") })), undefined);
+  fs.writeFileSync(path.join(change, "proposal.md"), "STATUS: APPROVED\n");
+  fs.writeFileSync(path.join(change, "tasks.md"), "STATUS: DONE\n");
+  assert.deepEqual(JSON.parse(hook("phase-guard.js", { hook_event_name: "PreToolUse", ...patch("backend/app/main.py") }).stdout), {});
+  const commit = hook("phase-guard.js", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git commit -m fix" } });
+  assert.equal(decision(commit), "deny");
+  const danger = hook("phase-guard.js", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm -rf /" } });
+  assert.equal(danger.status, 2);
+  const reminder = hook("phase-reminder.js", { hook_event_name: "UserPromptSubmit" }, path.join(dir, "backend"));
+  assert.match(JSON.parse(reminder.stdout).hookSpecificOutput.additionalContext, /阶段4/);
+});
+
+withProject("Codex 安装注册门禁，保留已有 hooks，并与 Claude 配置共用一份阶段配置", (dir) => {
+  const hooks = path.join(dir, ".codex/hooks.json");
+  const custom = { hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "echo mine" }] }] } };
+  fs.mkdirSync(path.dirname(hooks), { recursive: true });
+  fs.writeFileSync(hooks, JSON.stringify(custom));
+  const install = () => execFileSync(process.execPath, [cli, "install", "codex", dir]);
+  install();
+  const parsed = JSON.parse(fs.readFileSync(hooks, "utf8"));
+  assert.deepEqual(parsed.hooks.PreToolUse[0], custom.hooks.PreToolUse[0]);
+  assert.equal(parsed.hooks.PreToolUse.length, 2);
+  assert.ok(fs.existsSync(path.join(dir, ".codex/phase-config.json")));
+  install();
+  assert.deepEqual(JSON.parse(fs.readFileSync(hooks, "utf8")), parsed);
+  fs.mkdirSync(path.join(dir, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".claude/phase-config.json"), "{}");
+  fs.rmSync(path.join(dir, ".codex/phase-config.json"));
+  install();
+  assert.equal(fs.existsSync(path.join(dir, ".codex/phase-config.json")), false);
+});
+
+test("技能目录分发的门禁脚本和预设与插件源文件一致", () => {
+  const skill = path.join(root, ".agents/skills/opsx-workflow");
+  for (const name of ["hook-event.js", "phase-detector.js", "phase-guard.js", "phase-reminder.js", "startup-check.js"]) {
+    assert.deepEqual(fs.readFileSync(path.join(skill, "scripts", name)), fs.readFileSync(path.join(root, "scripts", name)));
+  }
+  assert.deepEqual(
+    fs.readFileSync(path.join(skill, "references/presets/full.json")),
+    fs.readFileSync(path.join(root, "templates/presets/full.json"))
+  );
+});
+
+// 两端各一份生成器副本，插件安装和项目技能都从各自副本分发。
+const generators = {
+  codex: path.join(root, ".agents/skills/opsx-workflow/scripts/render_project.py"),
+  claude: path.join(root, "scripts/render-project-guide.py"),
+};
+const payload = JSON.stringify({
+  name: "示例项目", overview: "验证生成器", stack: "Python 3.12 + FastAPI", architecture: "单体应用",
+  health: "本地 pytest", basis: "用户确认",
+  standards: { "tech-stack": "# 技术栈规范\n\nFastAPI", fastapi: "# FastAPI 规范\n\n按官方写法。" },
+});
+
+function generate(platform, dir, input = payload, env = {}) {
+  return spawnSync("python3", [generators[platform], platform, dir], {
+    input, encoding: "utf8", env: { ...process.env, ...env },
+  });
+}
+
+test("两份生成器副本内容一致", () => {
+  assert.deepEqual(fs.readFileSync(generators.codex), fs.readFileSync(generators.claude));
+});
+
+for (const platform of ["codex", "claude"]) {
+  const folder = platform === "codex" ? ".agents" : ".claude";
+  withProject(platform + " 项目手册不重复五阶段，标明技术栈规范且可重复执行", (dir) => {
+    execFileSync(process.execPath, [cli, "install", platform, dir]);
+    const guide = path.join(dir, platform === "codex" ? "AGENTS.md" : "CLAUDE.md");
+    const count = (text) => (text.match(/需求澄清/g) || []).length;
+    const installed = fs.readFileSync(guide, "utf8");
+    assert.equal(generate(platform, dir).status, 0);
+    const text = fs.readFileSync(guide, "utf8");
+    assert.equal(count(text), count(installed));
+    assert.ok(!text.includes("### 阶段 1"));
+    assert.ok(text.includes(platform === "codex"
+      ? "编码前必读 [阅读规范](.agents/standards/tech-stack.md)"
+      : "@.claude/standards/tech-stack.md"));
+    assert.ok(fs.readFileSync(path.join(dir, folder, "standards/tech-stack.md"), "utf8").includes("FastAPI"));
+    assert.equal(generate(platform, dir).status, 0);
+    assert.equal(fs.readFileSync(guide, "utf8"), text);
+  });
+}
+
+withProject("已有根文档只更新工具区块，保留项目指令并展开一份五阶段", (dir) => {
+  const guide = path.join(dir, "AGENTS.md");
+  fs.writeFileSync(guide, "# 团队规则\n设计须评审。\n");
+  assert.equal(generate("codex", dir).status, 0);
+  assert.ok(fs.readFileSync(guide, "utf8").startsWith("# 团队规则\n设计须评审。\n"));
+  fs.appendFileSync(guide, "\n区块之后的自定义说明。\n");
+  assert.equal(generate("codex", dir).status, 0);
+  const updated = fs.readFileSync(guide, "utf8");
+  assert.ok(updated.endsWith("\n区块之后的自定义说明。\n"));
+  assert.equal(updated.match(/### 阶段 1：/g).length, 1);
+});
+
+withProject("生成器拒绝非对象输入，并在非 UTF-8 区域设置下正常工作", (dir) => {
+  const invalid = generate("claude", dir, "[]");
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /JSON 对象/);
+  let locales = "";
+  try {
+    locales = execFileSync("locale", ["-a"], { encoding: "utf8" });
+  } catch {}
+  if (/^zh_CN\.GBK$/m.test(locales)) {
+    const run = generate("claude", dir, payload, { LC_ALL: "zh_CN.GBK", PYTHONUTF8: "0" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8").includes("示例项目"));
+  }
+});

@@ -37,11 +37,12 @@ def main():
     legacy = project / ".agents/standards"
     # 优先继承旧版项目规范。冲突时保留双方文件，由项目维护者合并。
     for source in sorted(legacy.glob("*.md")):
+        if source.name == "workflow.md":
+            continue  # 旧项目流程由生成器迁入根手册。
         dest = config_dir / source.name if source.name == "karpathy.md" else standards / source.name
         if dest.exists() and dest.read_bytes() != source.read_bytes():
             print(f"旧规范与现行规范有差异，请核对：{source}，{dest}")
         write_new(source, dest)
-    write_new(references / "workflow.md", standards / "workflow.md")
     write_new(references / "standards/karpathy.md", config_dir / "karpathy.md")
     write_new(references / "standards/ai-output-understandability.md", standards / "ai-output-understandability.md")
 

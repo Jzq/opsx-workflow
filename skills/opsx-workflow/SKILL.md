@@ -3,6 +3,8 @@ name: opsx-workflow
 description: 为 Claude Code 项目搭建、升级或执行 OpsX 五阶段流程，根据项目情况配置阶段检测、工具门禁、质量验收与交付复盘。
 ---
 
+初始化或升级时先查目标的 `.claude/project-agreement.json` 和 `.codex/project-agreement.json`。已有约定用本入口生成器的 `--reuse`；用户指定共享约定文件时用 `--agreement <文件>`。仅首次建立约定时按 references/workflow.md 中“复用已确认的项目约定”汇总适用的原文和待确认事项。四个入口复用同一输入。
+
 # Claude Code 五阶段工作流
 
 读取插件内的 `${CLAUDE_PLUGIN_ROOT}/.agents/skills/opsx-workflow/references/workflow.md` 获取共用的分流、确认点、状态和复盘规则。Claude 在当前会话按证据循环推进；需要跨轮续接时，将目标、下一步和验收证据保存在本次 change。用户指定的评审点优先。

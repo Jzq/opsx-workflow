@@ -137,7 +137,7 @@ withProject("Codex 安装为已有项目补齐规范，保留用户内容和定�
 
 for (const [platform, relative] of [
   ["codex", ".agents/skills/opsx-workflow/references/workflow.md"],
-  ["claude", ".claude/standards/workflow.md"],
+  ["claude", ".claude/skills/opsx-workflow/references/workflow.md"],
 ]) {
   withProject(platform + " 安装及升级保留项目定制并提供技术栈生成规则", dir => {
     const doc = path.join(dir, relative);
@@ -297,7 +297,9 @@ for (const platform of ["claude", "codex"]) {
       else execFileSync(process.execPath, [cli, "init", dir]);
 
       const renderer = mode === "plugin" ? generators[platform] : path.join(dir, skill, "scripts/render_project.py");
-      const render = () => execFileSync("python3", [renderer, platform, dir], { input: payload });
+      const facts = JSON.parse(payload);
+      facts.always_read = ["fastapi", "ai-output-understandability"];
+      const render = () => execFileSync("python3", [renderer, platform, dir], { input: JSON.stringify(facts) });
       render();
       const guide = codex ? "AGENTS.md" : "CLAUDE.md";
       const text = read(guide);
@@ -305,15 +307,24 @@ for (const platform of ["claude", "codex"]) {
       const signature = "Co-Authored-By: jizhiqiang via " + (codex ? "Codex" : "Claude Code");
       assert.ok(delivery.includes("- **提交规范**：所有 git commit 末尾加 `" + signature + "`"));
       assert.match(delivery, /归档.*提交.*git log -1 --format=%B.*推送/);
+      assert.equal(delivery.split("归档当前 change").length - 1, 1);
+      assert.equal(text.split("openspec/changes/<name>/").length - 1, 1);
+      assert.doesNotMatch(text, /### 自动推进与人工决策/);
+      assert.ok(text.includes(codex ? "### Codex Goal" : "在当前 change 记录下一步"));
+      for (const key of facts.always_read) {
+        const filename = prefix + "/standards/" + key + ".md";
+        assert.equal(text.split(filename).length - 1, 1);
+        assert.ok(text.includes(codex ? "每次会话开始时必须读取 [" + key + "](" + filename + ")" : "@" + filename));
+      }
       const headings = [...text.matchAll(/^## (.+)$/gm)].map(match => match[1]);
-      assert.deepEqual(headings, ["项目概述", "编码原则（Karpathy 四原则）", "规范文档（按需阅读）",
+      assert.deepEqual(headings, ["项目概述", "编码原则（Karpathy 四原则）", "规范文档",
         "AI 产出可理解性规范", "开发流程分级", "完整五阶段开发流程", "架构约束", "项目信息", "Health Stack"]);
       assert.equal((text.match(/^### 阶段 [1-5]：/gm) || []).length, 5);
       for (const match of text.matchAll(/\]\(([^)]+)\)/g)) assert.ok(exists(match[1]), match[1]);
       assert.ok(exists(prefix + "/standards/architecture.md"));
       assert.ok(exists(prefix + "/standards/fastapi.md"));
-      assert.ok(exists(prefix + "/standards/workflow.md"));
-      assert.ok(text.includes(prefix + "/standards/workflow.md"));
+      assert.ok(!exists(prefix + "/standards/workflow.md"));
+      assert.ok(!text.includes(prefix + "/standards/workflow.md"));
       assert.ok(!exists(prefix + "/standards/ddd.md"));
       assert.ok(exists(prefix + "/karpathy.md"));
       assert.equal(exists(".agents/standards"), false);
@@ -435,5 +446,112 @@ withProject("纯命令行项目按自己的选型生成规范", dir => {
   };
   assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
   assert.deepEqual(fs.readdirSync(path.join(dir, ".codex/standards")).sort(),
-    ["ai-output-understandability.md", "ruby.md", "tech-stack.md", "workflow.md"]);
+    ["ai-output-understandability.md", "ruby.md", "tech-stack.md"]);
 });
+
+withProject("共享约定跨入口复用，拒绝另定项目决定，决定获批后替换待定项", dir => {
+  const facts = JSON.parse(payload);
+  facts.pending = { fastapi: ["公开标识的类型和范围。"] };
+  facts.always_read = ["fastapi"];
+  const source = path.join(dir, "agreed.json");
+  fs.writeFileSync(source, JSON.stringify(facts));
+  for (const platform of ["claude", "codex"]) {
+    execFileSync(process.execPath, [cli, "install", platform, dir]);
+    const folder = platform === "claude" ? ".claude" : ".agents";
+    const local = path.join(dir, folder, "skills/opsx-workflow/scripts/render_project.py");
+    const args = platform === "claude" ? ["--agreement", source] : ["--reuse"];
+    execFileSync("python3", [local, platform, dir, ...args]);
+  }
+  const agreement = path.join(dir, ".claude/project-agreement.json");
+  assert.ok(!fs.existsSync(path.join(dir, ".codex/project-agreement.json")));
+  const doc = host => fs.readFileSync(path.join(dir, "." + host, "standards/fastapi.md"), "utf8");
+  assert.equal(doc("claude"), doc("codex"));
+  assert.match(doc("claude"), /待确认：公开标识的类型和范围/);
+  assert.match(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8"), /^@\.claude\/standards\/fastapi.md$/m);
+  assert.match(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), /每次会话开始时必须读取 \[fastapi\]/);
+  facts.pending = {};
+  facts.standards.fastapi += "\n公开标识使用不透明字符串。\n";
+  const old = doc("codex");
+  assert.match(generate("codex", dir, JSON.stringify(facts)).stderr, /已有项目约定不同/);
+  assert.equal(doc("codex"), old);
+  fs.writeFileSync(agreement, JSON.stringify(facts));
+  for (const host of ["claude", "codex"]) {
+    execFileSync("python3", [generators[host], host, dir, "--reuse"]);
+    assert.doesNotMatch(doc(host), /待确认：公开标识/);
+    assert.match(doc(host), /不透明字符串/);
+  }
+});
+
+withProject("升级继承另一宿主同名非空章节；输出手改冲突保留现场", dir => {
+  const where = path.join(dir, ".claude/standards");
+  fs.mkdirSync(where, { recursive: true });
+  fs.writeFileSync(path.join(where, "fastapi.md"), "# 原有规范\n\n## 编码约束\n写入必须检查幂等键。\n");
+  assert.equal(generate("codex", dir).status, 0);
+  const read = platform => fs.readFileSync(path.join(dir, "." + platform, "standards/fastapi.md"), "utf8");
+  assert.match(read("codex"), /写入必须检查幂等键/);
+  assert.match(read("codex"), /路由校验请求/);
+  execFileSync("python3", [generators.claude, "claude", dir, "--reuse"]);
+  assert.equal(read("claude"), read("codex"));
+  fs.appendFileSync(path.join(where, "fastapi.md"), "\n公开数据先脱敏。\n");
+  assert.match(generate("codex", dir).stderr, /手写规则/);
+  assert.match(read("claude"), /公开数据先脱敏/);
+  assert.doesNotMatch(read("codex"), /公开数据先脱敏/);
+});
+
+withProject("旧项目的两个宿主有不同规则时，只采用涵盖双方原文的合并稿", dir => {
+  const facts = JSON.parse(payload);
+  const rules = ["必须保留幂等键。", "错误响应必须关联请求编号。"];
+  for (const [i, host] of ["claude", "codex"].entries()) {
+    const folder = path.join(dir, "." + host, "standards");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "fastapi.md"), "# 原规范\n## 编码约束\n" + rules[i] + "\n");
+  }
+  assert.match(generate("codex", dir).stderr, /存在差异/);
+  assert.ok(!fs.existsSync(path.join(dir, ".codex/project-agreement.json")));
+  facts.standards.fastapi = facts.standards.fastapi.replace("## 验证方法", rules.join("\n") + "\n## 验证方法");
+  assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
+  assert.equal(generate("claude", dir, "").status, 0);
+  for (const host of ["claude", "codex"]) {
+    const body = fs.readFileSync(path.join(dir, "." + host, "standards/fastapi.md"), "utf8");
+    for (const rule of rules) assert.equal(body.split(rule).length - 1, 1);
+  }
+});
+
+withProject("选型调整后移除旧生成规范的执行入口，保留团队原件", dir => {
+  assert.equal(generate("codex", dir).status, 0);
+  const agreement = path.join(dir, ".codex/project-agreement.json");
+  const facts = JSON.parse(fs.readFileSync(agreement));
+  facts.standard_keys = ["architecture"];
+  delete facts.standards.fastapi;
+  fs.writeFileSync(agreement, JSON.stringify(facts));
+  assert.equal(generate("codex", dir, "").status, 0);
+  assert.ok(fs.existsSync(path.join(dir, ".codex/standards/fastapi.md")));
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), /standards\/fastapi\.md/);
+});
+
+for (const host of ["claude", "codex"]) {
+  withProject(host + " 旧流程迁入根手册，保留团队规则并更新互引", dir => {
+    const folder = path.join(dir, "." + host, "standards");
+    fs.mkdirSync(folder, { recursive: true });
+    const legacy = path.join(folder, "workflow.md");
+    fs.writeFileSync(legacy, "# 交付流程\n\n## 评审约定\n\n发布前核对 [服务](fastapi.md) 的回归结果。\n");
+    const facts = JSON.parse(payload);
+    facts.standard_keys.push("workflow");
+    facts.always_read = ["workflow"];
+    facts.standards.workflow = "# 流程补充\n\n归档前记录灰度结果。";
+    facts.standards.fastapi += "\n见 [交付流程](workflow.md)。\n";
+    facts.pending = { workflow: ["灰度观察时长。"] };
+    assert.equal(generate(host, dir, JSON.stringify(facts)).status, 0);
+    const name = host === "codex" ? "AGENTS.md" : "CLAUDE.md";
+    const readGuide = () => fs.readFileSync(path.join(dir, name), "utf8");
+    const guide = readGuide();
+    assert.match(guide, /归档前记录灰度结果/);
+    assert.match(guide, /待确认：灰度观察时长/);
+    assert.ok(guide.includes("发布前核对 [服务](." + host + "/standards/fastapi.md) 的回归结果。"));
+    assert.equal(fs.existsSync(legacy), false);
+    assert.ok(!guide.includes("/standards/workflow.md"));
+    assert.ok(fs.readFileSync(path.join(folder, "fastapi.md"), "utf8").includes("../../" + name + "#完整五阶段开发流程"));
+    assert.equal(generate(host, dir, "").status, 0);
+    assert.equal(readGuide(), guide);
+  });
+}

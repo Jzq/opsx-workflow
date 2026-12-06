@@ -8,21 +8,34 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # 分发的技能目录只读，生成项目时仅写目标仓库。
-from project_standards import prepare_standards, project_paths
+from project_standards import prepare_standards, project_paths, sections, workflow_links, current_workflow_wording
+from project_agreement import (lock_project, read_agreement, inherited_rules, check_edits, digest,
+                               state_path, write_json, write_text, contains_rules)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("platform", choices=["claude", "codex"])
 parser.add_argument("project", type=Path)
+inputs = parser.add_mutually_exclusive_group()
+inputs.add_argument("--agreement", type=Path, help="从已确认的项目约定初始化")
+inputs.add_argument("--reuse", action="store_true", help="直接复用本项目已有的约定")
 args = parser.parse_args()
-try:
-    data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-except ValueError as error:
-    parser.error(f"标准输入不是合法 JSON：{error}")
-if not isinstance(data, dict):
-    parser.error("标准输入需要 JSON 对象")
 root = args.project
 claude = args.platform == "claude"
 folder = ".claude" if claude else ".codex"
+try:
+    project_lock = lock_project(root)
+    if args.agreement:
+        supplied = json.loads(args.agreement.read_text(encoding="utf-8"))
+    elif args.reuse or sys.stdin.isatty():
+        supplied = None
+    else:
+        raw = sys.stdin.buffer.read().decode("utf-8")
+        supplied = json.loads(raw) if raw.strip() else None
+    agreement, data = read_agreement(root, folder, supplied)
+except (ValueError, OSError) as error:
+    parser.error(str(error))
+if not isinstance(data, dict):
+    parser.error("标准输入需要 JSON 对象")
 guide = root / ("CLAUDE.md" if claude else "AGENTS.md")
 standards = root / folder / "standards"
 
@@ -37,7 +50,7 @@ def field(key):
 name, overview, stack, architecture, health, basis = map(field, (
     "name", "overview", "stack", "architecture", "health", "basis"))
 overview, stack, architecture, health, basis = (
-    project_paths(text, folder) for text in (overview, stack, architecture, health, basis)
+    workflow_links(project_paths(text, folder), folder) for text in (overview, stack, architecture, health, basis)
 )
 specs = data.get("standards")
 if not isinstance(specs, dict):
@@ -58,24 +71,101 @@ if start in existing:
 else:
     before, after = existing, ""
 # 清除工具自己的安装提示。旧版没有区块标记，只认逐字匹配的原厂前缀。
-size, digest = ((356, "4c03511cd5fc4818efb6c8f75ea2c487eb0058eca187045d724534fa1978d1d3") if claude
+size, bootstrap_digest = ((356, "4c03511cd5fc4818efb6c8f75ea2c487eb0058eca187045d724534fa1978d1d3") if claude
                 else (7303, "97c81f821741386640cc453e880fc1d988620e03d58175a7bd2e3be64b89dcd9"))
 raw = before.encode("utf-8")
-if hashlib.sha256(raw[:size]).hexdigest() == digest:
+if hashlib.sha256(raw[:size]).hexdigest() == bootstrap_digest:
     before = raw[size:].decode("utf-8")
 before = re.sub(r"(?ms)^<!-- opsx:bootstrap:start -->\n.*?^<!-- opsx:bootstrap:end -->\n?", "", before)
 
 here = Path(__file__).resolve().parent
 references = here.parent / "references"
 bundled_workflow = (references / "workflow.md").read_text(encoding="utf-8")
-project_workflow = standards / "workflow.md"
-rules = project_workflow.read_text(encoding="utf-8") if project_workflow.is_file() else bundled_workflow
+try:
+    legacy_path = standards / "workflow.md"
+    legacy_bytes = legacy_path.read_bytes() if legacy_path.is_file() else None
+    keys = data.get("standard_keys")
+    if not isinstance(keys, list) or any(not isinstance(k, str) or not re.fullmatch(
+            r"[a-z0-9]+(?:-[a-z0-9]+)*", k) for k in keys):
+        raise ValueError("请按选型填写 standard_keys")
+    selected = set(keys) | {"tech-stack", "workflow", "ai-output-understandability"}
+    inherited = data.get("inherited_standards", {})
+    if not isinstance(inherited, dict) or any(k not in selected or not isinstance(v, str)
+                                               for k, v in inherited.items()):
+        raise ValueError("inherited_standards 必须只包含适用的历史规范")
+    first = not agreement.exists() or not any(state_path(root, host).exists() for host in (".claude", ".codex"))
+    # 即使曾生成过指纹，也要在移除旧路径前收集其中的手写流程。
+    imported = inherited_rules(root, selected if first else {"workflow"}, references, specs)
+    for key, text in imported.items():
+        if key in inherited and inherited[key] != text:
+            if key != "workflow" or not contains_rules(text, inherited[key], folder):
+                raise ValueError(f"{key}.md 与导入的历史规范不同，请先核对两份约定")
+        inherited = {**inherited, key: text}
+    if inherited:
+        data = {**data, "inherited_standards": inherited}
+    always = data.get("always_read", [])
+    if not isinstance(always, list) or any(not isinstance(k, str) or k not in selected for k in always):
+        raise ValueError("always_read 必须是已选规范的名称列表")
+    # 兼容旧输入中的 workflow 键，流程只进入根手册。
+    keys = [key for key in keys if key != "workflow"]
+    specs = specs.copy()
+    workflow_inputs = [inherited.get("workflow", ""), specs.pop("workflow", ""), data.get("workflow", "")]
+    if any(not isinstance(text, str) for text in workflow_inputs):
+        raise ValueError("workflow 应为项目流程补充正文")
+    pending = data.get("pending", {})
+    if not isinstance(pending, dict):
+        raise ValueError("pending 应按适用规范列出待确认事项")
+    pending = pending.copy()
+    if "workflow" in pending:
+        items = pending.pop("workflow")
+        if not isinstance(items, list) or any(not isinstance(v, str) or not v.strip() for v in items):
+            raise ValueError("流程待确认事项应为文本列表")
+        workflow_inputs.append("\n".join("- 待确认：" + item for item in items))
+    documents = prepare_standards(standards, references, folder, keys, specs, architecture, inherited, pending)
+    always = set(always) - {"workflow"}
+    for key, text in documents.items():
+        if any(marker in text for marker in ("每次会话中自动加载", "每次会话自动加载", "每次会话开始时必须")):
+            always.add(key)
+    previous = check_edits(root, standards, documents)
+    other = ".codex" if claude else ".claude"
+    if (root / other / "standards").is_dir():
+        peer = prepare_standards(root / other / "standards", references, other, keys, specs,
+                                 project_paths(data["architecture"], other), inherited, pending)
+        check_edits(root, root / other / "standards", peer)
+except (ValueError, OSError) as error:
+    parser.error(str(error))
+rules = "\n".join(current_workflow_wording(project_paths(text, folder)) for text in workflow_inputs)
 phase_pattern = r"^([1-5])\. \*\*(.+?)。\*\* (.+)$"
 # 从完整模板补回旧手册缺失的阶段，仓库已定制的阶段说明继续生效。
 phases = {n: (title, body) for n, title, body in re.findall(phase_pattern, bundled_workflow, re.M)}
 if list(phases) != list("12345"):
     parser.error("技能自带的流程模板缺少完整五阶段")
 phases.update({n: (title, body) for n, title, body in re.findall(phase_pattern, rules, re.M)})
+# 只把项目自有条款带入手册。技能包中的访谈和生成器使用说明留在技能内。
+reference_lines = set(project_paths(bundled_workflow, folder).splitlines())
+supplements = []
+for index, text in enumerate(workflow_inputs):
+    for title, chunk in sections(current_workflow_wording(project_paths(text, folder))):
+        content = chunk.partition("\n")[2] if title or chunk.startswith("# ") else chunk
+        paragraphs = []
+        for paragraph in re.split(r"\n\s*\n", content.strip()):
+            rows = [line for line in paragraph.splitlines() if not re.match(phase_pattern, line)]
+            if any(line.strip() and line not in reference_lines for line in rows):
+                paragraphs.append("\n".join(rows))
+        if paragraphs:
+            extra = (("#### " + title + "\n\n") if title else "") + "\n\n".join(paragraphs)
+            # 迁入根手册后，原先同级的专项文档链接需从项目根解析。
+            if index < 2:
+                extra = re.sub(r"\]\((?:\./)?([\w-]+\.md)([)#])",
+                               lambda m: "](" + folder + "/standards/" + m[1] + m[2], extra)
+            extra = workflow_links(extra, folder)
+            if extra not in supplements:
+                supplements.append(extra)
+# 通用交付要求保留在技能参考文档。根手册在下方用可执行清单表达同一要求。
+title, review = phases["5"]
+phases["5"] = title, review.replace(
+    "按实际授权更新文档、归档当前 change 并提交。所有 git commit 末尾按项目手册追加 Co-Authored-By 署名，核对实际提交信息、远端和分支后再推送。",
+    "按授权更新项目文档。")
 section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{body}" for n, (title, body) in phases.items())
 # 已有手写提交规范优先。旧调用可以省略开发者，按目标仓库的 Git 身份解析。
 manual = before + after
@@ -107,16 +197,10 @@ if not re.search(r"^.*(?:提交|commit).*Co-Authored-By:[ \t]+[^\s`]", manual, r
     if "<开发者用户名>" in trailer:
         delivery += "。提交前确认开发者用户名并替换占位符。"
 section += "\n\n" + delivery
-host_rules = "在当前会话按验收证据推进。跨会话时，在本次 change 记录下一步、阻塞条件和已有证据。"
+host_rules = ""
 if not claude:
     goals = (references / "goals.md").read_text(encoding="utf-8").strip()
-    host_rules = goals.replace("## Codex Goal", "### Codex Goal", 1)
-try:
-    documents = prepare_standards(standards, references, folder, data.get("standard_keys"),
-                                  specs, architecture, bundled_workflow)
-except ValueError as error:
-    parser.error(str(error))
-
+    host_rules = goals.replace("## Codex Goal", "### Codex Goal", 1) + "\n\n"
 # 仅替换预设的源码范围。升级时保留项目维护者已经调整的门禁。
 config_path = root / folder / "phase-config.json"
 if config_path.exists():
@@ -131,29 +215,43 @@ if config_path.exists():
         parser.error("source_patterns 应为项目内的相对源码路径列表")
     defaults = (["frontend/src/", "backend/app/", "backend/tests/", "frontend/tests/"],
                 ["src/", "lib/", "app/", "tests/"])
-    if patterns and config.get("source_patterns") in defaults and config["source_patterns"] != patterns:
-        config["source_patterns"] = patterns
-        config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-standards.mkdir(parents=True, exist_ok=True)
+# 所有文档及输入均通过验证后发布。同一文件原子替换，写入中断可用同一约定重试。
+write_json(agreement, data)
+if config_path.exists() and patterns and config.get("source_patterns") in defaults and config["source_patterns"] != patterns:
+    config["source_patterns"] = patterns
+    write_json(config_path, config)
+# 团队自有规范也可能以相对链接引用旧流程，迁移时同步其指向。
+if legacy_bytes is not None:
+    for doc in standards.glob("*.md"):
+        if doc.stem not in documents and doc.stem != "workflow":
+            text = doc.read_text(encoding="utf-8")
+            write_text(doc, workflow_links(text, folder, True))
 for key, value in documents.items():
-    dest = standards / (key + ".md")
-    if not dest.exists() or dest.read_text(encoding="utf-8") != value:
-        dest.write_text(value, encoding="utf-8")
+    write_text(standards / (key + ".md"), value)
+previous.pop("workflow", None)
+previous.update({key: digest(value) for key, value in documents.items()})
+write_json(state_path(root, folder), previous)
 
 # 索引也涵盖团队已有的专项规范，避免升级以后已有约束变得不可发现。
-usage = {"workflow": "执行五阶段流程前", "tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
+usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
          "errors": "设计错误处理时", "ui": "修改界面时", "vue": "编写 Vue 前端时",
-         "postgresql": "修改数据库访问或迁移时", "fastapi": "编写 FastAPI 后端时"}
-links = [f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
+         "postgresql": "修改数据库访问或迁移时", "fastapi": "编写 FastAPI 后端时",
+         "fastmcp": "新增或修改 MCP 工具时", "ai-output-understandability": "编写需求、设计、质量报告或交付说明前"}
+links = [f"- 技术选型、强制条款和待确认事项见 [已确认的项目约定]({agreement.relative_to(root).as_posix()})。",
+         f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
          f"- 编码原则详见 [Karpathy 四原则]({folder}/karpathy.md)。"]
 for doc in sorted(standards.glob("*.md")):
-    if doc.stem in ("existing-project-guide", "ai-output-understandability"):
+    # 技术栈移除的旧产物留在原处供追溯，当前手册仅索引仍适用的规范及团队自有文件。
+    if doc.stem in previous and doc.stem not in documents:
+        continue
+    if doc.stem in always or doc.stem in ("workflow", "existing-project-guide"):
         continue
     title = next((line.strip("# ").strip() for line in doc.read_text(encoding="utf-8").splitlines()
                   if line.strip()), doc.stem)
     links.append(f"- {usage.get(doc.stem, '涉及该技术时')}阅读 [{title}]({folder}/standards/{doc.name})。")
-links.append(f"- 编写需求、设计、质量报告或交付说明前，阅读 [AI 产出可理解性规范]({folder}/standards/ai-output-understandability.md)。")
+for key in sorted(always):
+    target = f"{folder}/standards/{key}.md"
+    links.append("@" + target if claude else f"- 每次会话开始时必须读取 [{key}]({target}) 并执行适用条款。")
 if not claude:
     # 已复制到新位置的旧版项目规范，同步修正手册中的精确路径。
     for doc in (root / ".agents/standards").glob("*.md"):
@@ -162,6 +260,12 @@ if not claude:
             old, new = str(doc.relative_to(root)), str(dest.relative_to(root))
             before, after = before.replace(old, new), after.replace(old, new)
 
+# 把流程模板中面向项目的分流、授权和续接说明放进根手册；初始化操作仍由技能持有。
+project_intro = sections(project_paths(bundled_workflow, folder))[0][1].partition("\n")[2]
+guidance = "\n".join(line for line in project_intro.splitlines() if not re.match(phase_pattern, line))
+guidance = re.sub(r"\n{3,}", "\n\n", guidance).strip()
+if claude:
+    guidance += " 跨会话时，在当前 change 记录下一步、阻塞条件和已有证据。"
 body = f"""{start}
 # 项目规范 · {name}
 
@@ -176,7 +280,7 @@ body = f"""{start}
 3. 外科手术式变更。沿用项目风格，控制修改范围。
 4. 目标驱动执行。为每项任务定义成功标准，用实际结果验证。
 
-## 规范文档（按需阅读）
+## 规范文档
 
 {chr(10).join(links)}
 
@@ -187,20 +291,11 @@ body = f"""{start}
 
 ## 开发流程分级
 
-局部、可逆、验收明确且保持对外契约的小修直接定位、修改、验证和汇报。
-新功能、跨模块或架构调整、数据库迁移、权限或协议变更，以及验收路径不清的工作，走完整五阶段。
-采用 OpenSpec 时，按阶段将材料写入 `openspec/changes/<name>/`。用户明确指定的流程优先。
+{guidance}
 
 ## 完整五阶段开发流程
 
-### 自动推进与人工决策
-
-遵循用户指定的评审点。常规实现和任务拆分自行决定。
-涉及业务结果歧义、范围或验收标准变化、重大架构调整、权限扩大、生产发布或破坏性操作时，先核对授权。
-
-{host_rules}
-
-{section}
+{host_rules}{section}
 
 ## 架构约束
 
@@ -230,7 +325,12 @@ if re.search(r"^## ", manual, re.M):
         if not re.search(r"^" + re.escape(label) + r"(?:$|[ （·])", manual, re.M):
             distinct.append(chunk.strip())
         elif title.startswith("## 规范文档"):
-            missing = [link for link in links if re.search(r"\]\(([^)]+)\)", link).group(1) not in manual]
+            missing = []
+            for link in links:
+                reference = re.search(r"\]\(([^)]+)\)", link)
+                marker = reference.group(1) if reference and "每次会话" not in link else link
+                if marker not in manual:
+                    missing.append(link)
             if missing:
                 distinct.append("### 补充规范索引\n\n" + "\n".join(missing))
         elif title == "## 完整五阶段开发流程":
@@ -239,8 +339,21 @@ if re.search(r"^## ", manual, re.M):
                 if heading.startswith("### ") and heading.split("：")[0] not in manual:
                     distinct.append(part.strip())
                 elif heading.startswith("### 阶段 5："):
-                    distinct.append("#### 阶段 5 交付补充\n\n" + delivery)
+                    missing = [line for line in delivery.splitlines() if line not in manual.splitlines()]
+                    if missing:
+                        distinct.append("#### 阶段 5 交付补充\n\n" + "\n".join(missing))
     body = start + "\n" + "\n\n".join(distinct) + "\n" + end
 result = (before.rstrip() + "\n\n" if before.strip() else "") + body + (after if after.startswith("\n") else "\n" + after)
-guide.write_text(result, encoding="utf-8")
+# 旧手册可能有团队自写的流程章节；把仍需补入的条款放进管理区，重跑不会重复。
+extra = [part for part in supplements if part not in result]
+if extra:
+    marker = "\n## 架构约束\n" if "\n## 架构约束\n" in body else end
+    body = body.replace(marker, "\n### 项目流程补充\n\n" + "\n\n".join(extra) + "\n" + marker, 1)
+    result = (before.rstrip() + "\n\n" if before.strip() else "") + body + (after if after.startswith("\n") else "\n" + after)
+write_text(guide, workflow_links(result, folder))
+# 先持久化共享约定和根手册，再移除被迁移的旧产物。另一宿主在自身升级时收尾。
+if legacy_bytes is not None and legacy_path.exists():
+    if legacy_path.read_bytes() != legacy_bytes:
+        parser.error("旧流程在迁移期间被修改，已保留原件，请重新运行")
+    legacy_path.unlink()
 print(guide)

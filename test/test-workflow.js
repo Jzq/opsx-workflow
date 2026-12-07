@@ -239,6 +239,26 @@ function generate(platform, dir, input = payload, env = {}) {
   });
 }
 
+withProject("Claude 一条命令安装、校验和生成，并可直接复用约定", dir => {
+  const facts = path.join(dir, "facts.json");
+  const agreement = path.join(dir, "confirmed.json");
+  fs.writeFileSync(facts, JSON.stringify({ technologies: { planned: ["FastAPI", "统一异常处理"] } }));
+  fs.writeFileSync(agreement, payload);
+  const run = (...args) => execFileSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+  const plan = JSON.parse(run("plan", dir, "--agreement", facts));
+  assert.ok(plan.documents.includes("errors"));
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["confirmed.json", "facts.json"]);
+  const report = run("init", dir, "--preset", "minimal", "--agreement", agreement);
+  assert.match(report, /"valid": true/);
+  assert.equal(report.split('"valid"').length, 2);
+  const guide = path.join(dir, "CLAUDE.md");
+  const before = fs.readFileSync(guide, "utf8");
+  assert.match(before, /完整五阶段开发流程/);
+  assert.ok(fs.existsSync(path.join(dir, ".claude/standards/fastapi.md")));
+  run("init", dir, "--preset", "minimal", "--reuse");
+  assert.equal(fs.readFileSync(guide, "utf8"), before);
+});
+
 for (const platform of ["codex", "claude"]) {
   const folder = platform === "codex" ? ".codex" : ".claude";
   withProject(platform + " 项目手册不重复五阶段，标明技术栈规范且可重复执行", (dir) => {
@@ -612,24 +632,38 @@ withProject("纯后端只启用已采用的规则，待定和冲突均不落成�
 
 withProject("新约定按项目编写，保留整篇团队规范和零散约束", dir => {
   const facts = JSON.parse(payload);
-  const stackDoc = facts.standards["tech-stack"];
+  const stackDoc = facts.standards["tech-stack"].split("\n## 依据")[0];
   delete facts.standards;
   delete facts.standard_keys;
   facts.technologies = { planned: ["Go", "FastAPI"] };
   facts.team_rules = [{ topic: "go", text: "必须传播请求取消。", source: "团队规约" }];
   facts.open_decisions = ["money-wire"];
+  const source = { title: "示例资料", url: "https://example.org/guide", consulted: "仅供测试的资料记录" };
+  facts.research = { "tech-stack": [source], go: [source] };
   const plan = spawnSync("python3", [generators.codex, "codex", dir, "--plan"], {
     input: JSON.stringify({ technologies: facts.technologies }), encoding: "utf8",
   });
   assert.equal(plan.status, 0, plan.stderr);
   assert.deepEqual(JSON.parse(plan.stdout).documents, ["ai-output-understandability", "fastapi", "go", "tech-stack"]);
+  assert.deepEqual(JSON.parse(plan.stdout).research_documents, ["fastapi", "go", "tech-stack"]);
+  const withErrors = spawnSync("python3", [generators.codex, "codex", dir, "--plan"], {
+    input: JSON.stringify({
+      technologies: { planned: [...facts.technologies.planned, "统一异常处理"] },
+      open_decisions: ["error-ranges"],
+    }), encoding: "utf8",
+  });
+  assert.equal(withErrors.status, 0, withErrors.stderr);
+  const errorPlan = JSON.parse(withErrors.stdout);
+  assert.ok(errorPlan.documents.includes("errors"));
+  assert.ok(errorPlan.always_read.includes("errors"));
+  assert.match(errorPlan.pending.errors.join("\n"), /号段待确认/);
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.match(generate("codex", dir, JSON.stringify(facts)).stderr, /按项目撰写正文/);
-  const original = "# 团队接口约定\r\n\r\n响应必须包含工单编号。";
+  const original = "# 团队接口约定\r\n\r\n响应必须包含工单编号。\r\n\r\n## 依据\r\n团队 API 手册";
   facts.project_documents = {
     fastapi: { kind: "provided", source: "团队 API 手册", text: original },
     go: { kind: "authored", source: "项目接口和团队规约", read_when: "修改请求取消传播时",
-      text: "# Go 服务\n适用范围：请求处理。\n## 编码约束\n业务函数接收调用方提供的 context。必须传播请求取消。\n## 依据\n团队规约。\n" },
+      text: "# Go 服务\n适用范围：请求处理。\n## 编码约束\n业务函数接收调用方提供的 context。必须传播请求取消。\n" },
     "tech-stack": { kind: "authored", source: "项目选型", text: stackDoc.replace("Python 3.12 + FastAPI", "Go 服务 + FastAPI") },
   };
   facts.phase_actions = { "4": "从消费端取消请求，确认服务端及时退出。" };
@@ -637,20 +671,28 @@ withProject("新约定按项目编写，保留整篇团队规范和零散约束"
   lost.project_documents.go.text = lost.project_documents.go.text.replace(facts.team_rules[0].text, "传播上下文。");
   assert.match(generate("codex", dir, JSON.stringify(lost)).stderr, /遗漏.*团队规约/);
   const checksOnly = JSON.parse(JSON.stringify(facts));
-  checksOnly.project_documents.go.text = "# Go 服务\n适用范围：请求处理。\n## 验证方法\n取消请求。\n## 依据\n项目接口。";
+  checksOnly.project_documents.go.text = "# Go 服务\n适用范围：请求处理。\n## 验证方法\n取消请求。";
   checksOnly.team_rules = [];
   assert.match(generate("codex", dir, JSON.stringify(checksOnly)).stderr, /go\.md.*编码约束/);
   const unplanned = JSON.parse(JSON.stringify(facts));
   unplanned.project_documents.testing = unplanned.project_documents.go;
   assert.match(generate("codex", dir, JSON.stringify(unplanned)).stderr, /未列入.*testing/);
+  const missingResearch = JSON.parse(JSON.stringify(facts));
+  delete missingResearch.research.go;
+  assert.match(generate("codex", dir, JSON.stringify(missingResearch)).stderr, /实际查阅.*go/);
+  missingResearch.research.go = [{ ...source, url: "未打开的资料" }];
+  assert.match(generate("codex", dir, JSON.stringify(missingResearch)).stderr, /go\.md.*页面链接/);
   assert.deepEqual(fs.readdirSync(dir), []);
   for (const host of ["codex", "claude"]) {
     const out = generate(host, dir, JSON.stringify(facts));
     assert.equal(out.status, 0, out.stderr);
     const doc = key => fs.readFileSync(path.join(dir, "." + host, "standards", key + ".md"), "utf8");
     assert.equal(doc("fastapi"), original);
+    const agreed = fs.existsSync(path.join(dir, ".codex/project-agreement.json"))
+      ? path.join(dir, ".codex/project-agreement.json") : path.join(dir, ".claude/project-agreement.json");
+    assert.deepEqual(JSON.parse(fs.readFileSync(agreed, "utf8")).research, facts.research);
     assert.match(doc("go"), /必须传播请求取消/);
-    assert.doesNotMatch(doc("go"), /取消请求，确认服务端及时退出|## 验证方法/);
+    assert.doesNotMatch(doc("go"), /取消请求，确认服务端及时退出|## 验证方法|## 依据/);
     const book = fs.readFileSync(path.join(dir, host === "codex" ? "AGENTS.md" : "CLAUDE.md"), "utf8");
     assert.match(book, /金额传输类型待确认/);
     assert.match(book, /修改请求取消传播时阅读 \[Go 服务\]/);
@@ -664,19 +706,34 @@ withProject("新约定按项目编写，保留整篇团队规范和零散约束"
 withProject("局部团队条款按来源取代冲突的内置规则", dir => {
   const facts = JSON.parse(payload);
   const quote = "路由通过消息队列提交任务，禁止同步调用业务用例。";
+  const vite = "客户端可读取的构建变量和静态资源不得包含服务端凭证。";
   facts.technologies = { adopted: ["fastapi", "vite"] };
+  const source = { title: "示例资料", url: "https://example.org/guide", consulted: "仅供测试的资料记录" };
+  facts.research = { "tech-stack": [source], fastapi: [source] };
   facts.team_rules = [{ topic: "fastapi", source: "团队 HTTP 消息契约", text: quote }];
   facts.project_documents = {
-    "tech-stack": { kind: "authored", source: "已确认选型", text: facts.standards["tech-stack"] },
+    "tech-stack": { kind: "authored", source: "已确认选型",
+      text: facts.standards["tech-stack"].split("\n## 依据")[0].replace("## 命令入口", "### 前端构建配置\n" + vite + "\n## 命令入口") },
     fastapi: { kind: "authored", source: "团队 HTTP 消息契约", overrides: { "FASTAPI-01": quote },
-      text: facts.standards.fastapi.replace("路由校验请求，交给应用层处理。", quote) },
+      text: facts.standards.fastapi.split("\n## 依据")[0].replace("路由校验请求，交给应用层处理。", quote) },
   };
   delete facts.standard_keys;
   delete facts.standards;
+  const omitted = JSON.parse(JSON.stringify(facts));
+  omitted.project_documents["tech-stack"].text = omitted.project_documents["tech-stack"].text.replace(vite, "");
+  assert.match(generate("codex", dir, JSON.stringify(omitted)).stderr, /VITE-01/);
+  omitted.project_documents["tech-stack"].text += "\n## 验证方法\n" + vite;
+  assert.match(generate("codex", dir, JSON.stringify(omitted)).stderr, /VITE-01/);
+  const redundant = JSON.parse(JSON.stringify(facts));
+  redundant.project_documents["tech-stack"].text += "\n## 依据\n团队约定";
+  assert.match(generate("codex", dir, JSON.stringify(redundant)).stderr, /请把“依据”合入/);
+  redundant.project_documents["tech-stack"].text = facts.project_documents["tech-stack"].text + "\n## 适用的内置条款\n" + vite;
+  assert.match(generate("codex", dir, JSON.stringify(redundant)).stderr, /请把“适用的内置条款”合入/);
   const result = generate("codex", dir, JSON.stringify(facts));
   assert.equal(result.status, 0, result.stderr);
   const read = key => fs.readFileSync(path.join(dir, ".codex", "standards", key + ".md"), "utf8");
   assert.ok(read("fastapi").includes(quote));
   assert.doesNotMatch(read("fastapi"), /路由校验请求并调用业务用例/);
-  assert.match(read("tech-stack"), /客户端可读取的构建变量和静态资源不得包含服务端凭证/);
+  assert.match(read("tech-stack"), /### 前端构建配置\n客户端可读取的构建变量和静态资源不得包含服务端凭证/);
+  assert.doesNotMatch(read("tech-stack"), /^## (依据|适用的内置条款)/m);
 });

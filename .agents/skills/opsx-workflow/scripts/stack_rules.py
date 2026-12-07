@@ -1,6 +1,8 @@
 """从项目事实派生文档；宿主只负责读取项目和渲染链接。"""
 import re
 
+from project_standards import section_key, sections
+
 # 每项包含稳定编号、文档归属、适用技术、规则和验证方式。多项条件必须同时满足。
 RULES = [
     ("VUE-01", "vue", ("vue",), "组件通过 props 接收输入，通过事件报告变化；不得直接修改传入的 props。", "挂载父子组件，验证输入更新与事件传播。"),
@@ -21,7 +23,8 @@ TITLES = {"tech-stack": "技术栈", "vue": "Vue 前端", "ui": "界面与交互
           "fastmcp": "FastMCP", "postgresql": "PostgreSQL", "testing": "自动化测试"}
 ALIASES = {"c++": "cpp", "c#": "csharp", "f#": "fsharp", "vue3": "vue", "vuejs": "vue", "vuerouter": "vue-router", "postgres": "postgresql",
            "openspecfull": "openspec", "python3": "python", "领域驱动设计": "ddd", "统一异常与错误码": "errors",
-           "统一异常": "errors", "typescript": "typescript"}
+           "统一异常": "errors", "统一异常处理": "errors", "统一错误处理": "errors",
+           "统一异常处理与错误码": "errors", "统一异常处理和错误码": "errors", "typescript": "typescript"}
 # 待定选择按语义登记，只投放到本项目已经选中的文档。
 DECISIONS = {
     "money-storage": ("金额存储类型待确认。", ("tech-stack", "ddd", "postgresql")),
@@ -50,6 +53,37 @@ def names(values, field):
 
 
 BUILTIN = {"ddd", "errors", "ai-output-understandability"}
+STANDALONE_HEADINGS = {"依据", "适用的内置条款"}
+
+
+def authored_rules(key, body):
+    # 构建依据写在约定的 source，强制条款写到开发正文，避免重复的独立章节。
+    for title, _ in sections(body, level=None):
+        name = re.sub(r"^(?:[0-9]+|[一二三四五六七八九十]+)[.、]\s*", "", section_key(title))
+        if name.rstrip(" #：:") in STANDALONE_HEADINGS:
+            raise ValueError(f"{key}.md 请把“{name}”合入项目约定或对应开发小节")
+    heading = "目录与编码约束" if key == "tech-stack" else "编码约束"
+    for title, content in sections(body):
+        if section_key(title) == heading:
+            return content
+    # 架构与内置模板的项目补充允许沿用团队自己的章节名。
+    return body if key in BUILTIN | {"architecture"} else ""
+
+
+
+def validate_research(research, selected, required):
+    if not isinstance(research, dict) or set(research) - selected:
+        raise ValueError("research 应按规范名登记实际查阅的资料")
+    for key, sources in research.items():
+        if not isinstance(sources, list) or not sources or any(
+                not isinstance(item, dict) or not isinstance(item.get("url"), str)
+                or not re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", item["url"])
+                or any(not isinstance(item.get(field), str) or not item[field].strip()
+                       for field in ("title", "consulted")) for item in sources):
+            raise ValueError(f"{key}.md 的查阅记录需要页面链接 url、标题 title 和实际查阅内容 consulted")
+    missing = sorted(required - set(research))
+    if missing:
+        raise ValueError("请先实际查阅并登记以下自写规范的资料：" + "、".join(missing))
 
 
 def project_documents(data, docs, pending, baselines, plan, legacy):
@@ -63,16 +97,17 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
             or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) for key in topics):
         raise ValueError("project_topics 应列出有项目依据的专项文件名（去掉 .md）")
     docs.update(topics)
-    if legacy:
+    provided_docs = {key for key, entry in entries.items()
+                     if isinstance(entry, dict) and entry.get("kind") == "provided"}
+    researched = data.get("standard_layout") == "researched" or not legacy
+    if not researched:
         docs.update(entries)
     else:
         # 已有整篇团队规范可按原名登记。自写专题先进入清单，防止把待定项写成专项。
-        documents = {key for key, entry in entries.items()
-                     if isinstance(entry, dict) and entry.get("kind") == "provided"}
-        unexpected = set(entries) - docs - documents
+        unexpected = set(entries) - docs - provided_docs
         if unexpected:
             raise ValueError("自写规范未列入技术或项目专题清单：" + "、".join(sorted(unexpected)))
-        docs.update(documents)
+        docs.update(provided_docs)
     required = {"tech-stack"} | (docs & {"ddd", "errors"}) | names(data.get("required_reading", []), "required_reading")
     if required - docs:
         raise ValueError("required_reading 包含未纳入项目的规范")
@@ -88,10 +123,14 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
         owner = next((owner for _, owner, conditions, _, _ in RULES
                       if conditions == (topic,) and owner in docs), topic if topic in docs else "tech-stack")
         by_doc.setdefault(owner, []).append(item)
+    research_docs = docs - provided_docs - (BUILTIN - set(entries))
     if plan:
         return {"documents": sorted(docs), "builtins": sorted(BUILTIN & docs), "team_rules": by_doc,
-                "pending": pending, "always_read": sorted(required), "built_in_rules": baselines}
+                "pending": pending, "always_read": sorted(required), "built_in_rules": baselines,
+                "research_documents": sorted(research_docs)}
     specs, originals, reading_triggers = {}, {}, {}
+    # 重放旧约定仍可使用旧正文。明确重写或首次生成时校验新的编写规则。
+    integrated = researched or data.get("standard_layout") == "integrated"
     for key in sorted(docs):
         if key not in entries:
             if key not in BUILTIN or key in by_doc:
@@ -107,10 +146,12 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
                 raise ValueError(f"{key}.md 的 read_when 应为单行任务场景")
             reading_triggers[key] = trigger.strip()
         body = entry["text"]
+        provided = entry["kind"] == "provided"
+        rules_body = authored_rules(key, body) if integrated and not provided else body
         for clause in by_doc.get(key, []):
-            if clause["text"] not in body:
-                raise ValueError(f"{key}.md 遗漏了来自 {clause['source']} 的项目条款")
-        if entry["kind"] == "provided":
+            if clause["text"] not in rules_body:
+                raise ValueError(f"{key}.md 遗漏了来自 {clause['source']} 的项目条款，请放入对应开发小节")
+        if provided:
             originals[key] = body
         else:
             # 编写的正文负责项目操作细节，适用的通用条款可复核；冲突时以有出处的团队约定为准。
@@ -120,11 +161,15 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
             if not isinstance(overrides, dict) or any(code not in baseline or
                     not isinstance(quote, str) or quote not in quotes for code, quote in overrides.items()):
                 raise ValueError(f"{key}.md 的 overrides 需要适用条款编号和对应的团队原文")
-            missing = [f"- [{code}] {rule}" for code, rule in baseline.items()
-                       if code not in overrides and rule not in body]
+            missing = {code: rule for code, rule in baseline.items()
+                       if code not in overrides and rule not in rules_body}
+            if missing and integrated:
+                raise ValueError(f"{key}.md 请在对应编码约束小节完整写入适用条款：" + "、".join(missing))
             if missing:
-                body = body.rstrip() + "\n\n## 适用的内置条款\n\n" + "\n".join(missing) + "\n"
+                bullets = [f"- [{code}] {rule}" for code, rule in missing.items()]
+                body = body.rstrip() + "\n\n## 适用的内置条款\n\n" + "\n".join(bullets) + "\n"
         specs[key] = body
+    validate_research(data.get("research", {}), docs, research_docs if researched else set())
     return dict(data, standard_keys=sorted(docs), standards=specs, originals=originals,
                 pending=pending, always_read=sorted(required), reading_triggers=reading_triggers)
 

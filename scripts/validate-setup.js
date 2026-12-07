@@ -26,8 +26,7 @@ const REQUIRED_DIRS = [
   ".claude/standards",
 ];
 
-function main() {
-  const projectDir = process.argv[2] || ".";
+function validateSetup(projectDir) {
   const missing = [];
   const warnings = [];
   const errors = [];
@@ -152,14 +151,18 @@ function main() {
     }
   }
 
-  const result = {
+  return {
     valid: missing.length === 0 && errors.length === 0,
     errors,
     missing,
     warnings,
   };
 
-  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 
-main();
+module.exports = { validateSetup };
+
+if (require.main === module) {
+  const result = validateSetup(process.argv[2] || ".");
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+}

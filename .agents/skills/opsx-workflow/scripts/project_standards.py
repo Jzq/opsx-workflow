@@ -2,10 +2,11 @@
 import re
 
 
-def sections(text):
-    """只识别代码围栏外的二级标题，保留模板中的示例 Markdown。"""
+def sections(text, level=2):
+    """按代码围栏外的标题划分。默认按二级标题合并现有文档。"""
     parts = [("", [])]
     fence = ""
+    heading = re.compile(r"^#{1,6} +" if level is None else "^" + "#" * level + " +")
     for line in text.splitlines(keepends=True):
         match = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if match:
@@ -14,8 +15,8 @@ def sections(text):
                 fence = marker
             elif marker.startswith(fence) and line.strip() == marker:
                 fence = ""
-        if not fence and line.startswith("## "):
-            parts.append((line[3:].strip(), []))
+        if not fence and (title := heading.match(line)):
+            parts.append((line[title.end():].strip(), []))
         parts[-1][1].append(line)
     return [(title, "".join(lines)) for title, lines in parts]
 
@@ -59,9 +60,9 @@ def validate_specialty(key, text):
     parts = sections(text)
     headings = {section_key(title): body.partition("\n")[2].strip() for title, body in parts}
     if key == "tech-stack":
-        required = ("选型结论", "目录与编码约束", "命令入口", "依据")
+        required = ("选型结论", "目录与编码约束", "命令入口")
     else:
-        required = ("编码约束", "依据")
+        required = ("编码约束",)
         if not re.search(r"适用(?:场景|范围)", text):
             raise ValueError(f"{key}.md 缺少适用场景，请写明模块或入口")
     for heading in required:

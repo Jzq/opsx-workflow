@@ -1,9 +1,9 @@
 ---
 name: opsx-workflow
-description: 为 Codex 项目搭建、升级或执行 OpsX 五阶段开发流程。适用于需要 OpenSpec 变更规划、跨阶段验收、Goal 选择或交付复盘的任务。
+description: 为 Codex 项目按新项目选型或已有仓库生成指导 AI 开发、验收和交付的项目工作流程，支持初始化、升级和执行 OpsX 五阶段流程。
 ---
 
-初始化或升级时先查目标的 `.claude/project-agreement.json` 和 `.codex/project-agreement.json`。已有约定用本入口生成器的 `--reuse`；用户指定共享约定文件时用 `--agreement <文件>`。仅首次建立约定时按 references/workflow.md 中“复用已确认的项目约定”汇总适用的原文和待确认事项。独立初始化按下文共用流程提交 technologies 等项目事实，由生成器拆分规范和写入强制条款。
+初始化或升级时先查目标的 `.claude/project-agreement.json` 和 `.codex/project-agreement.json`。已有约定用本入口生成器的 `--reuse`；用户指定共享约定文件时用 `--agreement <文件>`。仅首次建立约定时按 references/workflow.md 中“复用已确认的项目约定”汇总适用的原文和待确认事项。独立初始化时先用生成器的 `--plan` 按选型列出专题，再将团队原文或按项目编写的规范放入 `project_documents`，生成可指导后续 AI 开发和验收的项目手册。
 
 # Codex 五阶段开发流程
 

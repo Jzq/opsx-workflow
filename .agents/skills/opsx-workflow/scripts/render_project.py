@@ -19,6 +19,7 @@ parser.add_argument("project", type=Path)
 inputs = parser.add_mutually_exclusive_group()
 inputs.add_argument("--agreement", type=Path, help="从已确认的项目约定初始化")
 inputs.add_argument("--reuse", action="store_true", help="直接复用本项目已有的约定")
+parser.add_argument("--plan", action="store_true", help="只列出技术规范、内置模板、项目强制条款和待定项")
 args = parser.parse_args()
 root = args.project
 claude = args.platform == "claude"
@@ -48,6 +49,13 @@ def field(key):
     return value.strip()
 
 
+if args.plan:
+    try:
+        print(json.dumps(derive(data, plan=True), ensure_ascii=False, indent=2))
+    except ValueError as error:
+        parser.error(str(error))
+    sys.exit(0)
+
 name, overview, stack, architecture, health, basis = map(field, (
     "name", "overview", "stack", "architecture", "health", "basis"))
 overview, stack, architecture, health, basis = (
@@ -55,7 +63,7 @@ overview, stack, architecture, health, basis = (
 )
 agreement_facts = data
 try:
-    data = derive(data)
+    data = derive(data, legacy=agreement.exists() or args.agreement is not None)
 except ValueError as error:
     parser.error(str(error))
 specs = data.get("standards")
@@ -127,7 +135,8 @@ try:
         if not isinstance(items, list) or any(not isinstance(v, str) or not v.strip() for v in items):
             raise ValueError("流程待确认事项应为文本列表")
         workflow_inputs.append("\n".join("- 待确认：" + item for item in items))
-    documents = prepare_standards(standards, references, folder, keys, specs, architecture, inherited, pending)
+    originals = data.get("originals", {}) if "project_documents" in agreement_facts else {}
+    documents = prepare_standards(standards, references, folder, keys, specs, architecture, inherited, pending, originals)
     always = set(always) - {"workflow"}
     for key, text in documents.items():
         if any(marker in text for marker in ("每次会话中自动加载", "每次会话自动加载", "每次会话开始时必须")):
@@ -136,7 +145,7 @@ try:
     other = ".codex" if claude else ".claude"
     if (root / other / "standards").is_dir():
         peer = prepare_standards(root / other / "standards", references, other, keys, specs,
-                                 project_paths(data["architecture"], other), inherited, pending)
+                                 project_paths(data["architecture"], other), inherited, pending, originals)
         check_edits(root, root / other / "standards", peer)
 except (ValueError, OSError) as error:
     parser.error(str(error))
@@ -172,6 +181,18 @@ title, review = phases["5"]
 phases["5"] = title, review.replace(
     "按实际授权更新文档、归档当前 change 并提交。所有 git commit 末尾按项目手册追加 Co-Authored-By 署名，核对实际提交信息、远端和分支后再推送。",
     "按授权更新项目文档。")
+# 将项目的操作和验收入口放回相应阶段，便于后续会话按步骤工作。
+actions = data.get("phase_actions", {})
+if not isinstance(actions, dict) or any(key not in phases or not isinstance(value, str)
+                                       or not value.strip() for key, value in actions.items()):
+    parser.error("phase_actions 应按阶段 1 至 5 给出具体项目操作")
+for number, action in actions.items():
+    title, body = phases[number]
+    instruction = workflow_links(project_paths(action.strip(), folder), folder)
+    phases[number] = title, body + "\n\n" + instruction
+    # 手写根手册可能已有同名阶段。仅缺少这项操作时才补入管理区。
+    if instruction not in before + after:
+        supplements.append(instruction)
 section = "\n\n".join(f"### 阶段 {n}：{title}\n\n{body}" for n, (title, body) in phases.items())
 # 已有手写提交规范优先。旧调用可以省略开发者，按目标仓库的 Git 身份解析。
 manual = before + after
@@ -246,6 +267,9 @@ usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "dd
 links = [f"- 技术选型、强制条款和待确认事项见 [已确认的项目约定]({agreement.relative_to(root).as_posix()})。",
          f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
          f"- 编码原则详见 [Karpathy 四原则]({folder}/karpathy.md)。"]
+# 用户提供的完整规范逐字保留，适用的未决事项在手册中仍须可见。
+for item in sorted({item for key in originals for item in pending.get(key, [])}):
+    links.append("- 待确认：" + item)
 for doc in sorted(standards.glob("*.md")):
     # 技术栈移除的旧产物留在原处供追溯，当前手册仅索引仍适用的规范及团队自有文件。
     if doc.stem in previous and doc.stem not in documents:

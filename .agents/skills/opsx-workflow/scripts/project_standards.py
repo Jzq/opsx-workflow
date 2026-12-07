@@ -102,7 +102,17 @@ def workflow_links(text, folder, in_standard=False):
     return re.sub(r"@?" + old + r"\b", guide, text)
 
 
-def prepare_standards(directory, references, folder, keys, specs, architecture, inherited, pending):
+def contains_rules(proposed, old, host):
+    """比较原文顺序，包括列表、代码缩进和标题；同一专题允许替换文档主标题。"""
+    def lines(text):
+        normalized = workflow_links(project_paths(text, host), host, True).replace("](" + host + "/standards/", "](")
+        rows = [s.rstrip() for s in normalized.splitlines() if s.strip()]
+        return rows[1:] if rows and rows[0].startswith("# ") else rows
+    remaining = iter(lines(proposed))
+    return all(any(line == item for line in remaining) for item in lines(old))
+
+
+def prepare_standards(directory, references, folder, keys, specs, architecture, inherited, pending, originals):
     if not isinstance(keys, list) or any(
             not isinstance(k, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", k) for k in keys):
         raise ValueError("请从已确认的技术栈和适用规则填写 standard_keys（规范文件名去掉 .md）")
@@ -121,6 +131,12 @@ def prepare_standards(directory, references, folder, keys, specs, architecture, 
 
     for key in sorted(selected):
         dest = directory / (key + ".md")
+        if key in originals:
+            # 用户提供的完整规范保留原有标题、代码、换行和措辞。
+            if not contains_rules(originals[key], inherited.get(key, ""), folder):
+                raise ValueError(f"{key}.md 与已有的团队规范冲突，请先核对原文")
+            output[key] = originals[key]
+            continue
         old = local_paths(inherited.get(key, ""))
         incoming = local_paths(specs.get(key, ""))
         mandatory = key in ("ddd", "errors", "ai-output-understandability")

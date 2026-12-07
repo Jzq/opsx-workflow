@@ -19,7 +19,7 @@ RULES = [
 ]
 TITLES = {"tech-stack": "技术栈", "vue": "Vue 前端", "ui": "界面与交互", "fastapi": "FastAPI",
           "fastmcp": "FastMCP", "postgresql": "PostgreSQL", "testing": "自动化测试"}
-ALIASES = {"vue3": "vue", "vuejs": "vue", "vuerouter": "vue-router", "postgres": "postgresql",
+ALIASES = {"c++": "cpp", "c#": "csharp", "f#": "fsharp", "vue3": "vue", "vuejs": "vue", "vuerouter": "vue-router", "postgres": "postgresql",
            "openspecfull": "openspec", "python3": "python", "领域驱动设计": "ddd", "统一异常与错误码": "errors",
            "统一异常": "errors", "typescript": "typescript"}
 # 待定选择按语义登记，只投放到本项目已经选中的文档。
@@ -49,9 +49,72 @@ def names(values, field):
     return {technology(x) for x in values}
 
 
-def derive(data):
+BUILTIN = {"ddd", "errors", "ai-output-understandability"}
+
+
+def project_documents(data, docs, pending, baselines, plan):
+    """脚本分配文件并核对来源。技术正文由技能针对目标项目撰写。"""
+    entries = data.get("project_documents", {})
+    if not isinstance(entries, dict) or any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key)
+                                            or key == "workflow" for key in entries):
+        raise ValueError("project_documents 应按专项文件名（去掉 .md）登记")
+    docs.update(entries)
+    required = {"tech-stack"} | (docs & {"ddd", "errors"}) | names(data.get("required_reading", []), "required_reading")
+    if required - docs:
+        raise ValueError("required_reading 包含未纳入项目的规范")
+    team = data.get("team_rules", [])
+    if not isinstance(team, list):
+        raise ValueError("team_rules 应为原文列表")
+    by_doc = {}
+    for item in team:
+        if not isinstance(item, dict) or any(not isinstance(item.get(k), str) or not item[k].strip()
+                                              for k in ("topic", "text", "source")):
+            raise ValueError("team_rules 每项需要 topic、text 和 source")
+        topic = technology(item["topic"])
+        owner = next((owner for _, owner, conditions, _, _ in RULES
+                      if conditions == (topic,) and owner in docs), topic if topic in docs else "tech-stack")
+        by_doc.setdefault(owner, []).append(item)
+    if plan:
+        return {"documents": sorted(docs), "builtins": sorted(BUILTIN & docs), "team_rules": by_doc,
+                "pending": pending, "always_read": sorted(required), "built_in_rules": baselines}
+    specs, originals = {}, {}
+    for key in sorted(docs):
+        if key not in entries:
+            if key not in BUILTIN or key in by_doc:
+                raise ValueError(f"请提供 {key}.md 的团队原文或按项目撰写正文，运行 --plan 查看清单")
+            continue
+        entry = entries[key]
+        if not isinstance(entry, dict) or entry.get("kind") not in ("provided", "authored") or any(
+                not isinstance(entry.get(k), str) or not entry[k].strip() for k in ("source", "text")):
+            raise ValueError(f"{key}.md 需要 kind（provided 或 authored）、source 和 text")
+        body = entry["text"]
+        for clause in by_doc.get(key, []):
+            if clause["text"] not in body:
+                raise ValueError(f"{key}.md 遗漏了来自 {clause['source']} 的项目条款")
+        if entry["kind"] == "provided":
+            originals[key] = body
+        else:
+            # 编写的正文负责项目操作细节，适用的通用条款可复核；冲突时以有出处的团队约定为准。
+            overrides = entry.get("overrides", {})
+            baseline = baselines.get(key, {})
+            quotes = {item["text"] for item in by_doc.get(key, [])}
+            if not isinstance(overrides, dict) or any(code not in baseline or
+                    not isinstance(quote, str) or quote not in quotes for code, quote in overrides.items()):
+                raise ValueError(f"{key}.md 的 overrides 需要适用条款编号和对应的团队原文")
+            missing = [f"- [{code}] {rule}" for code, rule in baseline.items()
+                       if code not in overrides and rule not in body]
+            if missing:
+                body = body.rstrip() + "\n\n## 适用的内置条款\n\n" + "\n".join(missing) + "\n"
+        specs[key] = body
+    return dict(data, standard_keys=sorted(docs), standards=specs, originals=originals,
+                pending=pending, always_read=sorted(required))
+
+
+def derive(data, plan=False, legacy=False):
     """旧约定保留已确认正文；新约定由结构化事实产生唯一规范集。"""
     if "technologies" not in data:
+        if plan or "project_documents" in data:
+            raise ValueError("请先提供 technologies 项目事实")
         return data
     if any(key in data for key in ("standard_keys", "standards", "always_read", "pending")):
         raise ValueError("项目事实不可与旧版文档清单、规范正文或 pending 混用")
@@ -68,17 +131,29 @@ def derive(data):
     if features & {"vue", "react", "angular", "svelte"}:
         features.add("ui")
     docs = {"tech-stack", "ai-output-understandability"} | (active & {"ddd", "errors"})
-    clauses, checks = {}, {}
+    clauses, checks, baselines = {}, {}, {}
     for code, owner, conditions, rule, check in RULES:
         if features.issuperset(conditions):
             docs.add(owner)
+            baselines.setdefault(owner, {})[code] = rule
             clauses.setdefault(owner, []).append(f"- [{code}] {rule}")
             checks.setdefault(owner, []).append("- " + check)
+    tailored = plan or "project_documents" in data or not legacy
+    if tailored:
+        # 已归到同一专题的工具沿用该专题，其他技术按名称独立路由。
+        grouped = {tech for _, _, conditions, _, _ in RULES for tech in conditions}
+        grouped.update({"python", "javascript", "typescript", "openspec", "openspec-full"})
+        for tech in active - grouped:
+            slug = re.sub(r"[^a-z0-9]+", "-", tech).strip("-")
+            if slug:
+                docs.add(slug)
     pending = {}
     for value in sorted(names(data.get("open_decisions", []), "open_decisions") | undecided):
         message, owners = DECISIONS.get(value, (value + " 待确认。", ("tech-stack",)))
         for owner in sorted(docs.intersection(owners)):
             pending.setdefault(owner, []).append(message)
+    if tailored:
+        return project_documents(data, docs, pending, baselines, plan)
     summary = [f"- {label}：{'、'.join(sorted(items))}" for label, items in
                (("已采用", adopted), ("计划采用", planned)) if items]
     # 未收录的技术可被识别和追溯，但不能据此发明强制规范。

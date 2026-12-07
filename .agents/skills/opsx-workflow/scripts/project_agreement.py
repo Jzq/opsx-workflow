@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from project_standards import project_paths, workflow_links, current_workflow_wording
+from project_standards import project_paths, current_workflow_wording, contains_rules
 
 
 def lock_project(root):
@@ -68,16 +68,6 @@ def state_path(root, host):
     return root / host / "standards-state.json"
 
 
-def contains_rules(proposed, old, host):
-    """比较原文顺序，包括列表、代码缩进和标题；同一专题允许替换文档主标题。"""
-    def lines(text):
-        normalized = workflow_links(project_paths(text, host), host, True).replace("](" + host + "/standards/", "](")
-        rows = [s.rstrip() for s in normalized.splitlines() if s.strip()]
-        return rows[1:] if rows and rows[0].startswith("# ") else rows
-    remaining = iter(lines(proposed))
-    return all(any(line == item for line in remaining) for item in lines(old))
-
-
 def inherited_rules(root, keys, references, specs):
     """首次升级，收集两个平台已有的适用规则；两份不同的旧文档不能擅自择一。"""
     inherited = {}
@@ -114,7 +104,12 @@ def check_edits(root, directory, documents):
         file = directory / (key + ".md")
         if not file.exists():
             continue
-        old = file.read_text(encoding="utf-8")
+        old = file.read_bytes().decode("utf-8")
+        if key not in previous and key == "ai-output-understandability":
+            # 两端基础安装都会预放这一原厂文件。只有精确匹配的原厂副本允许整篇替换。
+            template = Path(__file__).resolve().parents[1] / "references" / "standards" / file.name
+            if file.read_bytes() == template.read_bytes():
+                continue
         if previous.get(key) == digest(old) or old == proposed:
             continue
         # 旧项目或手改文件只有在其正文仍可逐行找到时才覆盖；冲突时保留原件。

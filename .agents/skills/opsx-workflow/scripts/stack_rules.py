@@ -52,13 +52,27 @@ def names(values, field):
 BUILTIN = {"ddd", "errors", "ai-output-understandability"}
 
 
-def project_documents(data, docs, pending, baselines, plan):
+def project_documents(data, docs, pending, baselines, plan, legacy):
     """脚本分配文件并核对来源。技术正文由技能针对目标项目撰写。"""
     entries = data.get("project_documents", {})
     if not isinstance(entries, dict) or any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key)
                                             or key == "workflow" for key in entries):
         raise ValueError("project_documents 应按专项文件名（去掉 .md）登记")
-    docs.update(entries)
+    topics = data.get("project_topics", [])
+    if not isinstance(topics, list) or any(not isinstance(key, str) or key == "workflow"
+            or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) for key in topics):
+        raise ValueError("project_topics 应列出有项目依据的专项文件名（去掉 .md）")
+    docs.update(topics)
+    if legacy:
+        docs.update(entries)
+    else:
+        # 已有整篇团队规范可按原名登记。自写专题先进入清单，防止把待定项写成专项。
+        documents = {key for key, entry in entries.items()
+                     if isinstance(entry, dict) and entry.get("kind") == "provided"}
+        unexpected = set(entries) - docs - documents
+        if unexpected:
+            raise ValueError("自写规范未列入技术或项目专题清单：" + "、".join(sorted(unexpected)))
+        docs.update(documents)
     required = {"tech-stack"} | (docs & {"ddd", "errors"}) | names(data.get("required_reading", []), "required_reading")
     if required - docs:
         raise ValueError("required_reading 包含未纳入项目的规范")
@@ -77,7 +91,7 @@ def project_documents(data, docs, pending, baselines, plan):
     if plan:
         return {"documents": sorted(docs), "builtins": sorted(BUILTIN & docs), "team_rules": by_doc,
                 "pending": pending, "always_read": sorted(required), "built_in_rules": baselines}
-    specs, originals = {}, {}
+    specs, originals, reading_triggers = {}, {}, {}
     for key in sorted(docs):
         if key not in entries:
             if key not in BUILTIN or key in by_doc:
@@ -87,6 +101,11 @@ def project_documents(data, docs, pending, baselines, plan):
         if not isinstance(entry, dict) or entry.get("kind") not in ("provided", "authored") or any(
                 not isinstance(entry.get(k), str) or not entry[k].strip() for k in ("source", "text")):
             raise ValueError(f"{key}.md 需要 kind（provided 或 authored）、source 和 text")
+        trigger = entry.get("read_when")
+        if trigger is not None:
+            if not isinstance(trigger, str) or not trigger.strip() or len(trigger.splitlines()) != 1:
+                raise ValueError(f"{key}.md 的 read_when 应为单行任务场景")
+            reading_triggers[key] = trigger.strip()
         body = entry["text"]
         for clause in by_doc.get(key, []):
             if clause["text"] not in body:
@@ -107,7 +126,7 @@ def project_documents(data, docs, pending, baselines, plan):
                 body = body.rstrip() + "\n\n## 适用的内置条款\n\n" + "\n".join(missing) + "\n"
         specs[key] = body
     return dict(data, standard_keys=sorted(docs), standards=specs, originals=originals,
-                pending=pending, always_read=sorted(required))
+                pending=pending, always_read=sorted(required), reading_triggers=reading_triggers)
 
 
 def derive(data, plan=False, legacy=False):
@@ -153,7 +172,7 @@ def derive(data, plan=False, legacy=False):
         for owner in sorted(docs.intersection(owners)):
             pending.setdefault(owner, []).append(message)
     if tailored:
-        return project_documents(data, docs, pending, baselines, plan)
+        return project_documents(data, docs, pending, baselines, plan, legacy)
     summary = [f"- {label}：{'、'.join(sorted(items))}" for label, items in
                (("已采用", adopted), ("计划采用", planned)) if items]
     # 未收录的技术可被识别和追溯，但不能据此发明强制规范。

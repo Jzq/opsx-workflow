@@ -329,6 +329,7 @@ for (const platform of ["claude", "codex"]) {
       assert.ok(exists(prefix + "/karpathy.md"));
       assert.equal(exists(".agents/standards"), false);
       assert.equal(exists(skill + "/SKILL.md"), mode === "skill");
+      assert.equal(exists(skill + "/references/authoring-standards.md"), mode === "skill");
       assert.equal(exists(".codex/hooks.json"), codex && mode === "skill");
       assert.equal(exists(codex ? ".claude" : ".codex"), false);
       render();
@@ -627,14 +628,21 @@ withProject("新约定按项目编写，保留整篇团队规范和零散约束"
   const original = "# 团队接口约定\r\n\r\n响应必须包含工单编号。";
   facts.project_documents = {
     fastapi: { kind: "provided", source: "团队 API 手册", text: original },
-    go: { kind: "authored", source: "项目接口和团队规约",
-      text: "# Go 服务\n适用范围：请求处理。\n## 编码约束\n必须传播请求取消。\n## 验证方法\n取消请求，确认处理函数退出。\n## 依据\n团队规约。\n" },
+    go: { kind: "authored", source: "项目接口和团队规约", read_when: "修改请求取消传播时",
+      text: "# Go 服务\n适用范围：请求处理。\n## 编码约束\n业务函数接收调用方提供的 context。必须传播请求取消。\n## 依据\n团队规约。\n" },
     "tech-stack": { kind: "authored", source: "项目选型", text: stackDoc.replace("Python 3.12 + FastAPI", "Go 服务 + FastAPI") },
   };
   facts.phase_actions = { "4": "从消费端取消请求，确认服务端及时退出。" };
   const lost = JSON.parse(JSON.stringify(facts));
   lost.project_documents.go.text = lost.project_documents.go.text.replace(facts.team_rules[0].text, "传播上下文。");
   assert.match(generate("codex", dir, JSON.stringify(lost)).stderr, /遗漏.*团队规约/);
+  const checksOnly = JSON.parse(JSON.stringify(facts));
+  checksOnly.project_documents.go.text = "# Go 服务\n适用范围：请求处理。\n## 验证方法\n取消请求。\n## 依据\n项目接口。";
+  checksOnly.team_rules = [];
+  assert.match(generate("codex", dir, JSON.stringify(checksOnly)).stderr, /go\.md.*编码约束/);
+  const unplanned = JSON.parse(JSON.stringify(facts));
+  unplanned.project_documents.testing = unplanned.project_documents.go;
+  assert.match(generate("codex", dir, JSON.stringify(unplanned)).stderr, /未列入.*testing/);
   assert.deepEqual(fs.readdirSync(dir), []);
   for (const host of ["codex", "claude"]) {
     const out = generate(host, dir, JSON.stringify(facts));
@@ -642,8 +650,10 @@ withProject("新约定按项目编写，保留整篇团队规范和零散约束"
     const doc = key => fs.readFileSync(path.join(dir, "." + host, "standards", key + ".md"), "utf8");
     assert.equal(doc("fastapi"), original);
     assert.match(doc("go"), /必须传播请求取消/);
+    assert.doesNotMatch(doc("go"), /取消请求，确认服务端及时退出|## 验证方法/);
     const book = fs.readFileSync(path.join(dir, host === "codex" ? "AGENTS.md" : "CLAUDE.md"), "utf8");
     assert.match(book, /金额传输类型待确认/);
+    assert.match(book, /修改请求取消传播时阅读 \[Go 服务\]/);
     const qaSection = book.split("### 阶段 4：")[1].split("### 阶段 5：")[0];
     assert.match(qaSection, /从消费端取消请求/);
     assert.equal(book.split("从消费端取消请求").length, 2);

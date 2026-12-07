@@ -61,7 +61,7 @@ def validate_specialty(key, text):
     if key == "tech-stack":
         required = ("选型结论", "目录与编码约束", "命令入口", "依据")
     else:
-        required = ("编码约束", "验证方法", "依据")
+        required = ("编码约束", "依据")
         if not re.search(r"适用(?:场景|范围)", text):
             raise ValueError(f"{key}.md 缺少适用场景，请写明模块或入口")
     for heading in required:

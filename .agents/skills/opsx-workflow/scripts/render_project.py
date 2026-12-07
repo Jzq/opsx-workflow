@@ -264,6 +264,8 @@ usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "dd
          "errors": "设计错误处理时", "ui": "修改界面时", "vue": "编写 Vue 前端时",
          "postgresql": "修改数据库访问或迁移时", "fastapi": "编写 FastAPI 后端时",
          "fastmcp": "新增或修改 MCP 工具时", "ai-output-understandability": "编写需求、设计、质量报告或交付说明前"}
+if "project_documents" in agreement_facts:
+    usage.update({key: project_paths(trigger, folder) for key, trigger in data["reading_triggers"].items()})
 links = [f"- 技术选型、强制条款和待确认事项见 [已确认的项目约定]({agreement.relative_to(root).as_posix()})。",
          f"- 执行流程前读取 [阶段配置]({folder}/phase-config.json)，核对阶段检测和工具门禁。",
          f"- 编码原则详见 [Karpathy 四原则]({folder}/karpathy.md)。"]

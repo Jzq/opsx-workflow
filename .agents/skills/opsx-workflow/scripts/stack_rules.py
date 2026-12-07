@@ -1,0 +1,122 @@
+"""从项目事实派生文档；宿主只负责读取项目和渲染链接。"""
+import re
+
+# 每项包含稳定编号、文档归属、适用技术、规则和验证方式。多项条件必须同时满足。
+RULES = [
+    ("VUE-01", "vue", ("vue",), "组件通过 props 接收输入，通过事件报告变化；不得直接修改传入的 props。", "挂载父子组件，验证输入更新与事件传播。"),
+    ("VITE-01", "tech-stack", ("vite",), "客户端可读取的构建变量和静态资源不得包含服务端凭证。", "按项目构建入口生成生产包，检查静态资源和客户端配置。"),
+    ("PINIA-01", "vue", ("pinia",), "跨组件共享的状态由 store 管理；页面独有的临时输入留在组件内。", "为每个测试创建独立的 Pinia 实例，检查失败请求不会留下未保存状态。"),
+    ("ROUTER-01", "vue", ("vue-router",), "集中声明路由，校验来自地址栏的参数，处理同一组件内的参数变化。", "切换参数并后退，核对当前地址、视图和请求结果。"),
+    ("UI-01", "ui", ("ui",), "涉及异步请求的界面必须处理加载、空数据、成功和失败状态。交互控件应支持键盘操作。", "逐一触发适用状态并用键盘走通主要操作。"),
+    ("FASTAPI-01", "fastapi", ("fastapi",), "路由校验请求并调用业务用例；响应结构与内部持久化模型隔离。", "经 HTTP 入口覆盖有效请求、非法参数及业务失败，核对响应契约。"),
+    ("FASTMCP-01", "fastmcp", ("fastmcp",), "工具声明参数类型和用途；通过业务用例处理请求，避免将内部堆栈返回给调用方。", "通过 MCP 客户端列出并调用工具，检查参数模式及成功和失败结果。"),
+    ("POSTGRES-01", "postgresql", ("postgresql",), "数据变更使用明确的事务边界；表结构变更应可从版本记录重现。", "在测试 PostgreSQL 上验证建库、变更及写入失败的回滚。"),
+    ("VITEST-01", "testing", ("vitest",), "测试间隔离共享状态、模拟和定时器。", "在项目配置的 Vitest 入口运行测试，并单独重跑涉及共享状态的用例。"),
+    ("PYTEST-01", "testing", ("pytest",), "用 fixture 管理测试资源及清理；覆盖成功、失败和边界输入。", "从项目测试入口运行 pytest，并单独重跑目标用例检查隔离性。"),
+    ("SHARED-APP-01", "tech-stack", ("shared-http-mcp",), "HTTP 与 MCP 复用同一应用层用例。", "从两个入口验证相同业务请求具有一致的结果与错误语义。"),
+    ("SHARED-HTTP-01", "fastapi", ("fastapi", "shared-http-mcp"), "HTTP 与 MCP 必须调用同一个应用层用例，接口适配不得重复实现业务规则。", "对同一输入分别调用两个入口，核对业务结果与失败语义。"),
+    ("SHARED-MCP-01", "fastmcp", ("fastmcp", "shared-http-mcp"), "MCP 工具调用与 HTTP 共用的应用层用例，不绕过用例直接读写仓储。", "通过 MCP 入口验证用例结果，并与 HTTP 的同一业务场景对照。"),
+]
+TITLES = {"tech-stack": "技术栈", "vue": "Vue 前端", "ui": "界面与交互", "fastapi": "FastAPI",
+          "fastmcp": "FastMCP", "postgresql": "PostgreSQL", "testing": "自动化测试"}
+ALIASES = {"vue3": "vue", "vuejs": "vue", "vuerouter": "vue-router", "postgres": "postgresql",
+           "openspecfull": "openspec", "python3": "python", "领域驱动设计": "ddd", "统一异常与错误码": "errors",
+           "统一异常": "errors", "typescript": "typescript"}
+# 待定选择按语义登记，只投放到本项目已经选中的文档。
+DECISIONS = {
+    "money-storage": ("金额存储类型待确认。", ("tech-stack", "ddd", "postgresql")),
+    "money-wire": ("金额传输类型待确认。", ("tech-stack", "vue", "fastapi", "fastmcp")),
+    "error-ranges": ("项目错误码号段待确认。内置模板中的具体编号仅作示例，确认前不得分配或写入接口契约。", ("tech-stack", "errors")),
+    "orm": ("ORM 选型待确认。", ("tech-stack", "postgresql")),
+    "migrations": ("迁移工具待确认。", ("tech-stack", "postgresql")),
+    "typescript": ("是否启用 TypeScript 待确认。", ("tech-stack", "vue", "testing")),
+}
+
+
+def technology(value):
+    name = re.sub(r"[\s._-]+", "", value.casefold())
+    # 大小写、空格、连接符与常见主版本写法不影响同一项技术的归属。
+    for known in ("vue", "vuejs", "python", "postgresql"):
+        if re.fullmatch(known + r"[0-9]+", name):
+            return "vue" if known == "vuejs" else known
+    return ALIASES.get(name, value.strip().casefold())
+
+
+def names(values, field):
+    if not isinstance(values, list) or any(not isinstance(x, str) or not x.strip()
+                                          or len(x.splitlines()) != 1 for x in values):
+        raise ValueError(f"{field} 应为单行名称列表")
+    return {technology(x) for x in values}
+
+
+def derive(data):
+    """旧约定保留已确认正文；新约定由结构化事实产生唯一规范集。"""
+    if "technologies" not in data:
+        return data
+    if any(key in data for key in ("standard_keys", "standards", "always_read", "pending")):
+        raise ValueError("项目事实不可与旧版文档清单、规范正文或 pending 混用")
+    facts = data["technologies"]
+    if not isinstance(facts, dict) or set(facts) - {"planned", "adopted", "undecided"}:
+        raise ValueError("technologies 按 adopted、planned、undecided 分类")
+    adopted, planned, undecided = (names(facts.get(k, []), k) for k in ("adopted", "planned", "undecided"))
+    if adopted & planned or undecided & (adopted | planned):
+        raise ValueError("同一项技术的采用状态冲突，请核对项目证据")
+    active = adopted | planned
+    if not active and not undecided:
+        raise ValueError("缺少技术选型事实")
+    features = set(active)
+    if features & {"vue", "react", "angular", "svelte"}:
+        features.add("ui")
+    docs = {"tech-stack", "ai-output-understandability"} | (active & {"ddd", "errors"})
+    clauses, checks = {}, {}
+    for code, owner, conditions, rule, check in RULES:
+        if features.issuperset(conditions):
+            docs.add(owner)
+            clauses.setdefault(owner, []).append(f"- [{code}] {rule}")
+            checks.setdefault(owner, []).append("- " + check)
+    pending = {}
+    for value in sorted(names(data.get("open_decisions", []), "open_decisions") | undecided):
+        message, owners = DECISIONS.get(value, (value + " 待确认。", ("tech-stack",)))
+        for owner in sorted(docs.intersection(owners)):
+            pending.setdefault(owner, []).append(message)
+    summary = [f"- {label}：{'、'.join(sorted(items))}" for label, items in
+               (("已采用", adopted), ("计划采用", planned)) if items]
+    # 未收录的技术可被识别和追溯，但不能据此发明强制规范。
+    covered = {tech for _, _, conditions, _, _ in RULES for tech in conditions}
+    covered.update({"ddd", "errors", "python", "typescript", "javascript", "openspec", "openspec-full"})
+    uncovered = active - covered
+    if uncovered:
+        summary.append("- 尚无内置专项条款：" + "、".join(sorted(uncovered)))
+    if not summary:
+        summary.append("技术选型尚待确认，见下方待确认事项。")
+    specs = {}
+    for key in sorted(docs.intersection(TITLES)):
+        rules = "\n".join(clauses.get(key, []))
+        tests = "\n".join(checks.get(key, []))
+        if key == "tech-stack":
+            specs[key] = (f"# 技术栈规范\n\n## 选型结论\n\n" + "\n".join(summary)
+                          + "\n\n## 目录与编码约束\n\n" + "项目目录和层次见[根手册](../../CLAUDE.md#架构约束)。\n" + rules
+                          + "\n\n## 命令入口\n\n" + "工作目录、实际命令和验证状态见[根手册](../../CLAUDE.md#health-stack)。\n" + tests)
+        else:
+            specs[key] = (f"# {TITLES[key]}规范\n\n适用范围：项目中使用{TITLES[key]}的模块。"
+                          f"\n\n## 编码约束\n\n{rules}\n\n## 验证方法\n\n{tests}")
+        specs[key] += "\n\n## 依据\n\nOpsX 内置技术规则与项目选型。\n"
+    # 团队原文独立于内置条款，以来源和原文一起保存。未知技术归入技术栈总览。
+    team = data.get("team_rules", [])
+    if not isinstance(team, list):
+        raise ValueError("team_rules 应为项目原文和来源列表")
+    additions = {}
+    for item in team:
+        if not isinstance(item, dict) or any(not isinstance(item.get(k), str)
+                or not item[k].strip() for k in ("topic", "text", "source")):
+            raise ValueError("team_rules 每项需要 topic、text 和 source")
+        topic = technology(item["topic"])
+        owner = next((owner for _, owner, conditions, _, _ in RULES
+                      if conditions == (topic,) and owner in docs), topic if topic in docs else "tech-stack")
+        additions.setdefault(owner, set()).add((item["text"], item["source"]))
+    for owner, entries in additions.items():
+        quotes = "\n\n".join(text + "\n\n依据：" + source for text, source in sorted(entries))
+        specs[owner] = specs.get(owner, "") + "\n\n## 团队约定\n\n" + quotes + "\n"
+    required = {"tech-stack"} | (docs & {"ddd", "errors"})
+    return dict(data, standard_keys=sorted(docs), standards=specs, pending=pending,
+                always_read=sorted(required | names(data.get("required_reading", []), "required_reading")))

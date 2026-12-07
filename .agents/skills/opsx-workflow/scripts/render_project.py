@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # 分发的技能目录只读，生成项目时仅写目标仓库。
+from stack_rules import derive
 from project_standards import prepare_standards, project_paths, sections, workflow_links, current_workflow_wording
 from project_agreement import (lock_project, read_agreement, inherited_rules, check_edits, digest,
                                state_path, write_json, write_text, contains_rules)
@@ -52,6 +53,11 @@ name, overview, stack, architecture, health, basis = map(field, (
 overview, stack, architecture, health, basis = (
     workflow_links(project_paths(text, folder), folder) for text in (overview, stack, architecture, health, basis)
 )
+agreement_facts = data
+try:
+    data = derive(data)
+except ValueError as error:
+    parser.error(str(error))
 specs = data.get("standards")
 if not isinstance(specs, dict):
     parser.error("需要 tech-stack 总览和适用的专项规范")
@@ -216,7 +222,7 @@ if config_path.exists():
     defaults = (["frontend/src/", "backend/app/", "backend/tests/", "frontend/tests/"],
                 ["src/", "lib/", "app/", "tests/"])
 # 所有文档及输入均通过验证后发布。同一文件原子替换，写入中断可用同一约定重试。
-write_json(agreement, data)
+write_json(agreement, {**agreement_facts, "inherited_standards": inherited} if inherited else agreement_facts)
 if config_path.exists() and patterns and config.get("source_patterns") in defaults and config["source_patterns"] != patterns:
     config["source_patterns"] = patterns
     write_json(config_path, config)

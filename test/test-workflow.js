@@ -555,3 +555,52 @@ for (const host of ["claude", "codex"]) {
     assert.equal(readGuide(), guide);
   });
 }
+
+withProject("独立事实输入统一归属、按条件生成，不共享约定", dir => {
+  const facts = JSON.parse(payload);
+  delete facts.standard_keys;
+  delete facts.standards;
+  facts.open_decisions = ["typescript"];
+  facts.team_rules = [{ topic: "pinia", text: "缓存失效后必须重新读取。", source: "团队已确认的缓存约定" }];
+  let baseline;
+  for (const host of ["claude", "codex"]) {
+    const project = path.join(dir, host);
+    fs.mkdirSync(project);
+    // 两次访谈的描述和命令状态可以不同，专项强制条款仍须一致。
+    facts.architecture = host === "claude" ? "从 API 分层描述项目。" : "从模块边界描述项目。";
+    facts.health = host === "claude" ? "应用尚未创建。" : "业务命令待核实。";
+    facts.technologies = { planned: host === "claude"
+      ? ["Vue 3", "Vue Router", "Pinia", "Vitest", "Postgres", "UnknownLib"]
+      : ["unknownlib", "postgresql", "vitest", "pinia", "vue-router", "vue"] };
+    assert.equal(generate(host, project, JSON.stringify(facts)).status, 0);
+    const folder = path.join(project, "." + host, "standards");
+    const files = Object.fromEntries(fs.readdirSync(folder).sort().map(file =>
+      [file, fs.readFileSync(path.join(folder, file), "utf8").replaceAll(host === "claude" ? "CLAUDE.md" : "AGENTS.md", "HOST.md")]));
+    assert.deepEqual(Object.keys(files), ["ai-output-understandability.md", "postgresql.md",
+      "tech-stack.md", "testing.md", "ui.md", "vue.md"]);
+    assert.match(files["tech-stack.md"], /尚无内置专项条款：unknownlib/);
+    assert.match(files["vue.md"], /\[PINIA-01\]/);
+    assert.match(files["vue.md"], /缓存失效后必须重新读取/);
+    assert.match(files["testing.md"], /是否启用 TypeScript 待确认/);
+    if (baseline) assert.deepEqual(files, baseline);
+    baseline = files;
+    assert.equal(generate(host, project, "").status, 0);
+  }
+});
+
+withProject("纯后端只启用已采用的规则，待定和冲突均不落成已选项", dir => {
+  const facts = JSON.parse(payload);
+  delete facts.standard_keys;
+  delete facts.standards;
+  facts.technologies = { adopted: ["FastAPI", "pytest"], undecided: ["vue"] };
+  assert.equal(generate("codex", dir, JSON.stringify(facts)).status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".codex", "standards")).sort(),
+    ["ai-output-understandability.md", "fastapi.md", "tech-stack.md", "testing.md"]);
+  const empty = path.join(dir, "conflict");
+  fs.mkdirSync(empty);
+  facts.technologies.planned = ["Vue 3"];
+  const result = generate("claude", empty, JSON.stringify(facts));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /采用状态冲突/);
+  assert.deepEqual(fs.readdirSync(empty), []);
+});

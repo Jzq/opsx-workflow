@@ -20,9 +20,9 @@ Both install the project skill `opsx-workflow`. Invoke `$opsx-workflow` in Codex
 
 Running it again fills missing files and refreshes unmodified bundled skill files from known earlier releases. The generated handbook includes the project overview, coding principles, standards index, output requirements, task sizing, five phases, architecture, project information, and verification commands.
 
-Initialization records the confirmed stack and applicable rules in `standard_keys`. Both hosts put the workflow in the root handbook, install the AI output standard, include the full DDD and error-handling templates where applicable, and generate stack-specific documents with implementation constraints, verification steps and sources. Rerun skill initialization to fill missing sections in an existing project while preserving team rules.
+For a new agreement all four entry points submit technology facts in `technologies`. The shared renderer selects documents and mandatory rules; existing agreements remain reusable. Both hosts put the workflow in the root handbook, install the AI output standard, include the full DDD and error-handling templates where applicable, and generate stack-specific documents with implementation constraints, verification steps and sources. Rerun skill initialization to fill missing sections in an existing project while preserving team rules.
 
-The first renderer saves the agreed stack, applicable rules, and open decisions in its host directory as `project-agreement.json`. Other entry points in the same project use `--reuse`. Use `--agreement <file>` to initialize separate checkouts from the same agreement. When a project decision changes, update the agreement and render each host again.
+The first renderer saves the agreed stack, applicable rules, and open decisions in its host directory as `project-agreement.json`. Other entry points in the same project use `--reuse`. Independent empty projects with the same technology facts get the same document split and built-in rules. Use `--agreement <file>` to share the project description and explicit team decisions as well. When a project decision changes, update the agreement and render each host again.
 
 ## Plugin installation
 

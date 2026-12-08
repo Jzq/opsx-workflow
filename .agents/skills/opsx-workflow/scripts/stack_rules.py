@@ -75,16 +75,23 @@ def authored_rules(key, body, flexible=False):
 
 
 
+def has_research_location(item):
+    url = item.get("url")
+    reference = item.get("reference")
+    if url is not None:
+        return isinstance(url, str) and re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", url)
+    return isinstance(reference, str) and reference.strip() and len(reference.splitlines()) == 1
+
+
 def validate_research(research, selected, required):
     if not isinstance(research, dict) or set(research) - selected:
         raise ValueError("research 应按规范名登记实际查阅的资料")
     for key, sources in research.items():
         if not isinstance(sources, list) or not sources or any(
-                not isinstance(item, dict) or not isinstance(item.get("url"), str)
-                or not re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", item["url"])
+                not isinstance(item, dict) or not has_research_location(item)
                 or any(not isinstance(item.get(field), str) or not item[field].strip()
                        for field in ("title", "consulted")) for item in sources):
-            raise ValueError(f"{key}.md 的查阅记录需要页面链接 url、标题 title 和实际查阅内容 consulted")
+            raise ValueError(f"{key}.md 的查阅记录需要页面链接 url 或仓库定位 reference，以及标题 title 和实际查阅内容 consulted")
     missing = sorted(required - set(research))
     if missing:
         raise ValueError("请先实际查阅并登记以下自写规范的资料：" + "、".join(missing))

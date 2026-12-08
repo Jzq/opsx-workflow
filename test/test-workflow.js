@@ -748,16 +748,18 @@ withProject("按技术职责直接交付 Markdown 并逐字保留团队原文", 
   };
   for (const [key, text] of Object.entries(docs)) fs.writeFileSync(path.join(draft, key + ".md"), text);
   const source = { title: "测试来源", url: "https://example.org/", consulted: "验证来源保存在约定中" };
+  const local = { title: "请求入口", reference: "cmd/server/main.go#run",
+    consulted: "run 从调用方接收 context 并将取消传播给用例。" };
   const facts = {
     name: "直接编写规范样例", developer: "测试", overview: "Markdown 导入", stack: "Go",
     architecture: "命令调用应用用例", health: "go test ./...", basis: "用户确认",
-    technologies: { planned: ["go", "统一异常处理"] }, open_decisions: ["error-ranges"],
+    technologies: { adopted: ["go", "统一异常处理"] }, open_decisions: ["error-ranges"],
     project_documents: {
       "tech-stack": { kind: "authored", source: "项目选型" },
       go: { kind: "authored", source: "开发指南" },
       "team-guide": { kind: "provided", source: "团队原文" },
     },
-    research: { "tech-stack": [source], go: [source] },
+    research: { "tech-stack": [source, local], go: [local] },
   };
   const agreement = path.join(dir, "facts.json");
   fs.writeFileSync(agreement, JSON.stringify(facts));
@@ -766,6 +768,12 @@ withProject("按技术职责直接交付 Markdown 并逐字保留团队原文", 
     fs.mkdirSync(dest);
     const command = [generators[host], host, dest];
     const args = ["--agreement", agreement, "--standards-dir", draft];
+    const goDraft = path.join(draft, "go.md");
+    fs.writeFileSync(goDraft, "# Go 开发规范\n\n## 验证方法\n\n### 发起请求\n\n运行 go test ./...。\n");
+    const validationOnly = spawnSync("python3", [...command, ...args], { encoding: "utf8" });
+    assert.notEqual(validationOnly.status, 0);
+    assert.match(validationOnly.stderr, /go\.md 缺少开发规则正文/);
+    fs.writeFileSync(goDraft, docs.go);
     const rendered = spawnSync("python3", [...command, ...args], { encoding: "utf8" });
     assert.equal(rendered.status, 0, rendered.stderr);
     const folder = path.join(dest, "." + host);
@@ -780,7 +788,9 @@ withProject("按技术职责直接交付 Markdown 并逐字保留团队原文", 
     assert.match(errors, /号段待确认/);
     assert.match(errors, /Router 禁止手写异常转换/);
     assert.doesNotMatch(errors, /\n## 依据/);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "project-agreement.json"))).standard_layout, "markdown");
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, "project-agreement.json"), "utf8"));
+    assert.equal(saved.standard_layout, "markdown");
+    assert.deepEqual(saved.research.go, [local]);
     execFileSync("python3", [...command, ...args]);
     execFileSync("python3", [...command, "--reuse"]);
     assert.equal(fs.readFileSync(path.join(folder, "standards/go.md"), "utf8"), docs.go);

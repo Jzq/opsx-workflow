@@ -30,7 +30,7 @@
 2. 把事实写成 JSON，传给本入口的生成命令并追加 `--plan`。该操作只输出文件清单、适用内置模板、团队条款归属、待定项和需查阅资料的文件（research_documents）。用本节的字段说明和这份清单即可准备输入；命令报错时再查对应脚本。technologies 下的 adopted、planned、undecided 是名称数组。仓库实际使用的技术放在 adopted，空项目已确认但尚未落地的选型放在 planned，待选项放在 undecided。技术名称用基本名，版本写进 stack。team_rules 是含 topic、text、source 的数组。open_decisions 记录本项目确实待定的事项；可用 money-storage、money-wire、error-ranges、orm、migrations、typescript 或直接写原意。已确认 DDD、统一异常处理、HTTP 与 MCP 共用应用层时分别登记 ddd、errors、shared-http-mcp。涉及业务接口时，单独核对团队是否要求统一异常处理、仓库是否已有公共异常类型或统一错误映射。任一依据成立就登记 errors，并在计划中核对 errors.md。选型确认和错误契约分开记录：号段待定填 error-ranges，对外响应和协议映射未确认也继续登记为待定。
 3. 按 [项目开发规范编写指引](authoring-standards.md) 一次查齐适用专题的资料。先在临时目录写成各自独立的 Markdown 文件，如技术总览 tech-stack.md、Vue 规范 vue.md 或 FastAPI 规范 fastapi.md。团队提供或已经维护的完整文件直接读原文，用 provided 登记。缺失的专题用 authored 登记，按真实开发职责分节。已有项目的目录、分层与依赖方向有独立阅读价值时，可在 project_topics 登记 architecture，按 [已有项目分析指南](standards/existing-project-guide.md) 查实际实现后编写。
 
-4. project_documents 只按文件名（去掉 .md）记 kind、source，可用 read_when 声明什么任务开始前要读。正文保存在草稿目录。实际查阅的网页与内容用 research 按规范名登记，每条包含 title、url、consulted。将计划里适用的强制规则融入相关章节。明确的团队原文可通过 overrides 替代冲突的内置条款。AI 产出规范、DDD 和统一异常按计划引入完整模板，团队有对应整篇规范时采用原文。统一异常的代码号段、响应字段和协议映射还未定时留待确认。
+4. project_documents 只按文件名（去掉 .md）记 kind、source，可用 read_when 声明什么任务开始前要读。正文保存在草稿目录。用 research 按规范名登记实际查阅的资料。每项含 title、consulted，网页写 url，仓库证据写 reference（项目相对路径，可附符号）。将计划里适用的强制规则融入相关章节。明确的团队原文可通过 overrides 替代冲突的内置条款。AI 产出规范、DDD 和统一异常按计划引入完整模板，团队有对应整篇规范时采用原文。统一异常的代码号段、响应字段和协议映射还未定时留待确认。
 
 5. 补齐 name、overview、stack、architecture、health、basis 六个字符串。health 记录命令、目录和实际验证状态，developer、source_patterns 可选。生成时把约定和草稿目录一并传给入口，使用 --agreement <约定> --standards-dir <草稿目录>。脚本写入根手册与目标平台的规范，并保存一份可复用约定。检查根手册的规范入口、开发常见场景、团队原文及待定项。输出每份实际查阅的资料。基础配置和安装提示是初始化的起点，完成以实际产物为准。
 

@@ -9,9 +9,22 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # 分发的技能目录只读，生成项目时仅写目标仓库。
 from stack_rules import derive
-from project_standards import prepare_standards, project_paths, sections, workflow_links, current_workflow_wording
+from project_standards import prepare_standards, project_paths, section_key, sections, workflow_links, current_workflow_wording
 from project_agreement import (lock_project, read_agreement, inherited_rules, check_edits, digest,
                                state_path, write_json, write_text, contains_rules)
+
+def has_development_rules(text):
+    # 新导入的自写规范须有开发正文，沿用的旧约定和团队原文由原入口处理。
+    verification = {"验证方法", "验证入口", "验收方法", "验收步骤", "验证与验收"}
+    for title, chunk in sections(text):
+        if section_key(title).rstrip("：:") in verification:
+            continue
+        for line in chunk.splitlines():
+            content = line.strip()
+            if content and not content.startswith(("#", "适用范围", "适用场景")):
+                return True
+    return False
+
 
 def read_standard_drafts(data, directory):
     entries = data.get("project_documents") if isinstance(data, dict) else None
@@ -25,7 +38,10 @@ def read_standard_drafts(data, directory):
     for file in drafts:
         if not isinstance(entries.get(file.stem), dict):
             raise ValueError(f"{file.name} 未在项目约定中登记")
-        entries[file.stem] = {**entries[file.stem], "text": file.read_bytes().decode("utf-8")}
+        text = file.read_bytes().decode("utf-8")
+        if entries[file.stem].get("kind") == "authored" and not has_development_rules(text):
+            raise ValueError(f"{file.name} 缺少开发规则正文，请写清改动位置、实现约束和边界处理")
+        entries[file.stem] = {**entries[file.stem], "text": text}
     return {**data, "project_documents": entries, "standard_layout": "markdown"}
 
 

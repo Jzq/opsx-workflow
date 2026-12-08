@@ -32,7 +32,7 @@ function runStartupCheck(projectDir) {
     env,
     timeout: 10000,
   });
-  return JSON.parse(output.trim());
+  return JSON.parse(output.trim()).hookSpecificOutput;
 }
 
 console.log("\n=== 测试 startup-check.js ===\n");

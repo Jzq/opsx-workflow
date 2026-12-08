@@ -77,5 +77,26 @@ test("plugin.json 应包含 displayName 字段", () => {
   assert.ok(parsed.displayName.length > 0, "displayName 不应为空");
 });
 
+const CODEX_MANIFEST_PATH = path.join(PLUGIN_DIR, ".codex-plugin", "plugin.json");
+
+test("Codex 清单与 Claude 清单一致，并指向 Codex 技能和共用 hooks", () => {
+  const claude = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
+  const codex = JSON.parse(fs.readFileSync(CODEX_MANIFEST_PATH, "utf-8"));
+  for (const field of ["name", "version", "description", "license"]) {
+    assert.equal(codex[field], claude[field], `Codex 清单的 ${field} 应与 Claude 清单一致`);
+  }
+  assert.ok(
+    fs.existsSync(path.join(PLUGIN_DIR, codex.skills, "opsx-workflow", "SKILL.md")),
+    `Codex 清单的 skills 应指向 Codex 技能目录: ${codex.skills}`
+  );
+  assert.ok(fs.existsSync(path.join(PLUGIN_DIR, codex.hooks)), `hooks 文件应存在: ${codex.hooks}`);
+});
+
+test("package.json 与 plugin.json 的版本一致", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "package.json"), "utf-8"));
+  const claude = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
+  assert.equal(pkg.version, claude.version, "package.json 的 version 应与 plugin.json 一致");
+});
+
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);
 process.exit(failed > 0 ? 1 : 0);

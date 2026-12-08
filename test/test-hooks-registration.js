@@ -120,5 +120,36 @@ test("所有 hook 命令引用的脚本文件应存在", () => {
   }
 });
 
+const SKILL_DIR = path.join(PLUGIN_DIR, ".agents", "skills", "opsx-workflow");
+const CODEX_HOOKS_PATH = path.join(SKILL_DIR, "codex-hooks.json");
+
+test("插件 PreToolUse 应同时匹配 Codex 的 apply_patch", () => {
+  const parsed = JSON.parse(fs.readFileSync(HOOKS_PATH, "utf-8"));
+  const matcher = parsed.hooks.PreToolUse[0].matcher;
+  for (const tool of ["Bash", "Edit", "Write", "apply_patch"]) {
+    assert.ok(matcher.split("|").includes(tool), `插件 hooks 应匹配 ${tool}`);
+  }
+});
+
+test("Codex hooks 模板应注册 PreToolUse、UserPromptSubmit 和 SessionStart", () => {
+  const parsed = JSON.parse(fs.readFileSync(CODEX_HOOKS_PATH, "utf-8"));
+  for (const event of ["PreToolUse", "UserPromptSubmit", "SessionStart"]) {
+    assert.ok(parsed.hooks[event]?.[0]?.hooks?.[0]?.command, `Codex ${event} 应已注册`);
+  }
+  assert.ok(parsed.hooks.PreToolUse[0].matcher.includes("apply_patch"), "Codex PreToolUse 应匹配 apply_patch");
+});
+
+test("Codex hook 命令引用的脚本应随技能分发", () => {
+  const parsed = JSON.parse(fs.readFileSync(CODEX_HOOKS_PATH, "utf-8"));
+  for (const entries of Object.values(parsed.hooks)) {
+    for (const entry of entries) {
+      for (const hook of entry.hooks) {
+        const script = hook.command.split("/scripts/")[1];
+        assert.ok(fs.existsSync(path.join(SKILL_DIR, "scripts", script)), `脚本文件应存在: ${script}`);
+      }
+    }
+  }
+});
+
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);
 process.exit(failed > 0 ? 1 : 0);

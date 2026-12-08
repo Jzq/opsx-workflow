@@ -1,11 +1,11 @@
 {
-  "name": "claude-code-opsx-workflow-plugin",
-  "version": "2.1.0",
-  "description": "Claude Code plugin: config-driven five-phase development workflow",
+  "name": "opsx-workflow",
+  "version": "2.2.8",
+  "description": "Config-driven five-phase development workflow for Claude Code and Codex",
   "scripts": {
-    "test": "node test/test-plugin-manifest.js && node test/test-hooks-registration.js && node test/test-detect.js && node test/test-guards.js && node test/test-install.js && node test/test-reminder.js && node test/test-setup.js && node test/test-startup.js"
+    "test": "node test/test-plugin-manifest.js && node test/test-hooks-registration.js && node test/test-detect.js && node test/test-guards.js && node test/test-install.js && node test/test-reminder.js && node test/test-setup.js && node test/test-startup.js && node --test test/test-workflow.js"
   },
-  "keywords": ["claude-code", "plugin", "phase-guard", "workflow", "hooks"],
+  "keywords": ["claude-code", "codex", "plugin", "phase-guard", "workflow", "hooks"],
   "license": "MIT",
   "engines": {
     "node": ">=18"

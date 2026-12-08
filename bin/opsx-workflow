@@ -1,140 +1,172 @@
 #!/usr/bin/env node
-/**
- * opsx-workflow CLI（插件模式）
- *
- * 用法:
- *   opsx-workflow init <项目路径> [--preset minimal|full]
- *   opsx-workflow detect <项目路径>
- *   opsx-workflow validate <项目路径>
- *   opsx-workflow check-deps <项目路径> [--install]
- */
-
-const path = require("path");
 const fs = require("fs");
-const { execSync } = require("child_process");
+const path = require("path");
+const { createHash } = require("node:crypto");
+const { execFileSync } = require("child_process");
 
-// 插件模式下用 CLAUDE_PLUGIN_ROOT，否则从脚本位置推断
-const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ||
-  (fs.existsSync(path.join(__dirname, "..", ".claude-plugin", "plugin.json"))
-    ? path.join(__dirname, "..")
-    : path.join(__dirname, ".."));
+const root = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, "..");
+const [command, target = ".", ...args] = process.argv.slice(2);
+const platformInstall = command === "install";
+const project = path.resolve(platformInstall ? args[0] || "." : target);
 
-const command = process.argv[2];
-const projectDir = process.argv[3] || ".";
-const args = process.argv.slice(4);
-
-function resolveScript(name) {
-  return path.join(PLUGIN_ROOT, "scripts", name);
+function runScript(script, flags = []) {
+  return execFileSync(process.execPath, [path.join(root, "scripts", script), project, ...flags], {
+    encoding: "utf8", stdio: "inherit", env: { ...process.env, CLAUDE_PLUGIN_ROOT: root },
+  });
 }
 
-function run() {
-  switch (command) {
-    case "init": {
-      let preset = "full";
-      if (args.includes("--preset")) {
-        const presetIdx = args.indexOf("--preset") + 1;
-        if (presetIdx < args.length && args[presetIdx] && !args[presetIdx].startsWith("--")) {
-          preset = args[presetIdx];
-        } else {
-          console.log("ERROR: --preset 需要指定预设名称 (minimal | full)");
-          process.exit(1);
-        }
-      }
-      console.log("初始化五阶段开发流程...");
-      console.log(`项目: ${path.resolve(projectDir)}`);
-      console.log(`预设: ${preset}`);
+// 已分发的技能文件只有原样未改时才升级，项目维护的规则优先。
+const previousSkillHashes = {
+  ".agents/skills/opsx-workflow/references/authoring-standards.md": ["ad4fbbc5b3f4fef756012dc9735cc415b01bdfc47de017e98c16c39ee7b58798", "e5a0bf5cdb9a4d515c9ff86aa55e48a1f09643a4488221619c881f8091eca9f7"],
+  ".agents/skills/opsx-workflow/scripts/stack_rules.py": ["6070cc122990483d1ca80dbdd06d9c2068e804a566d7d5b6a0adc63fec62c610", "67d72ad33eadfec37c7cd5ab31f4323c46d950a0198630531566cd7636ca0182", "6266fa09084dcd5f4b91079a8ba0150bf5433bf0655d1c3aa953d4560afd53b5", "89f8589621ac504c7067e4025e994bb11ea9e4e47f710d6825f395dfd23ec45c"],
+  ".agents/skills/opsx-workflow/scripts/project_agreement.py": ["fccd0e963bcd538bbe6227b64560ebcf5ab7ce68016cc97809ed7d18876930cf", "79d06d9ad2d9dea40a2632e4d939a6b67f7e73d07336b22b6641ff90f08d8d91", "5a82b7a747363898cfe8ca6632dd7990fcd5a27f28dfacc21a11c94d1aba864b"],
+  ".agents/skills/opsx-workflow/scripts/project_standards.py": ["acb409ee578b41ea8e4421e1f33a44b8a39cdd25c0a3245880df7f6776d90b31", "d23ee99a413b8dafa584bef5baf6c4819d4c0934c5887c2e7e8e798425615210", "1151fd9311562f898a0363dfa812597a84061ebf60b594a5835e5df9a5538281", "0357136ad7329004d95f916aec0624095fafc275169604e9a2aa02f0c1c05c80", "df2f25311b6c94fc0eab063486ee9be4411c63e52928eebd83742dff90ad16b6", "43c25e71cc2afc6324de54364bbc0c6a84b3186a76913a39b4c8618c0b0d0b2d", "6c0c7d6a8232efe1485f2326a59f2aa799b3d5198ba5a96aead208f46d155085", "ad90beb7a8a62ef29a5aec582bca7d01705dce17a409c4aa70354721e9f4598f"],
+  ".agents/skills/opsx-workflow/SKILL.md": ["0d1e2c64a36caee56c5fe5ed8df6ac57ba0b4c12e98bced6ea917e99f1c517aa", "75d9a0c8fc0beac6a6abeaff2c1ae634ecda6794a4d621f6e32771061f833495", "93f550bb3d49eaf32b2e301ce1f280299f360b2771de5721fc4b89567e5d3860", "f8bf30f80bc329da935ef5c538f51e2395c5c0af0c983757f039361e8c5c0b5a", "bbf68edb33a352ce6e5839a1af850c97d52acd29825ba7bbd50d78cab5c85ffa", "80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49", "0b894bc624be597ebcb6da8ac39e393bf7c3e6336e9150c59a4622a0e1df5e7a"],
+  ".agents/skills/opsx-workflow/references/workflow.md": ["bb66a6858429243906e368827058052675908a505cb9b70eca6551341100d353", "2f76bf78e5cfe890f8fc5e81c0231ff76aeb3e3470041c889d063a9da1a4cbd0", "d562ac4476aa23ee2b16ef07403291e31aaa849f5ab104df357cd1ea0231bfb6", "914d848a6054e6610dc672f4b224b18fc296bd52aa1eaafaada831dca4c2f16b", "3d38f667e9429bb81188c4d12f03cdbf5f148d1ae1815f666dfacc907ad8442e", "0d531fa3469c1ebebd94d26f8dd90c479a9987e355d4660c9340964fcb701b77", "eb87da8b8a070a08ba3375b5e79c2ddabf5743862462c759e2d2b3b92ad4ae09", "833c92e76d056410045fa2a94180170a32b41c025f36c10da029d465cecb3aba", "c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528", "947b8d4f6463c97d110b3609e1ffbcde9adfcf4ade3bc54618698edb1eff9240", "ca8924f12edbb0f45ed6d39c87b0f026f48637bb88de953d6d5659c946155935"],
+  ".agents/skills/opsx-workflow/references/presets/full.json": ["9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a"],
+  ".agents/skills/opsx-workflow/scripts/init_project.py": ["32f8705416cc532234770d3dc9238746389cbf52435f7518fed5e90d9c938fc7", "b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998", "fbc74a174ca66a0c67bde1a9e424811fd79ec3ce8af8ac3b1ba3bc168d22b534"],
+  ".agents/skills/opsx-workflow/scripts/phase-detector.js": ["9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23"],
+  ".agents/skills/opsx-workflow/scripts/render_project.py": ["ac05d1cfb9ba32cccf12f1835b848a219abc949fb9d0b890241e9285e7875796", "fe559ec9f0417437d19ff275de0f904e72c732a4be367039180c556d649674ec", "4c77a05e2911157d4ffb795f794985ab5166a9caba307ba5ba32b417002e8651", "798e54991b48e20960481ebac3bc2c50e537bd281127bcdaa3a67d34157290d4", "61891130155ed2fe58fc003db18dbfc44a415b73ca49e90073e24ba8a405f873", "0bc029b72b99be9ab1894dcaa860cb9c88fca290aa7a7cae3b36f02c1c854651", "165695288872975d967940b235497277a54ebc19b3fd56d3e1cdf166818b0784", "11742eb69cc5d3e0df133c11cb08bc7a44ac2efe025e8425812a828de3667654", "28c57fa318dc963a45ca091d4f2e8c033bae6b179c0bebe5d023c5267cb8cce8", "d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e", "2461ef616c80afa52267cb43e8bb5b068d30f996b5f6a1809bba3ff45a905888", "a3e39eb24bde52fc5a25627bb32980cd29d3fafc60da2869ec84512e2b7a8fa6"],
+  "templates/claude-project-skill.md": ["2029b0f12c8d9f4ae34a3eccaf5aaa080b43f9e399f2391b13119585e3846e83", "1539fc0528e0e994de23e6cfa7d827a9dd4820e31558a1902264a61c1c709aba", "add26007931d4f8fbc54258c297d2acce29755a3177d6ff5a8872f84fef43953", "cb1d2afd5537da4e93da57b9c305596495c5adf4613443f1289440128616b49a", "ebe6bf77ee790206d88d83ad6f9e1746b664a7d5b4185afb59af674fafa42cf1", "2ae3fcfa54434c92f9c83023a5589631066029ac4487a15361c2cd0f31b3b5a9", "c0dd64e9d7dc531c8473c2d15553dfc22f61956d0086e7cb705e8ca465eaa3f7", "328e8d21f5155ac660b43fc7599e7cc5ab575bceedb99c751da62604b7ebb9c9", "3ec2e9909a06052693d6e412a3fcc51dc867b9a9e8bcf3c86ffad156f8b579ee"]
+};
 
-      // 1. 检测依赖
-      const checkResult = execSync(
-        `node "${resolveScript("install-dependencies.js")}" "${projectDir}" --check-only`,
-        { encoding: "utf-8" }
-      );
-      const check = JSON.parse(checkResult);
-      const missing = check.checks.filter((c) => !c.installed);
-      if (missing.length > 0) {
-        console.log("缺失依赖，正在安装...");
-        execSync(
-          `node "${resolveScript("install-dependencies.js")}" "${projectDir}" --install`,
-          { stdio: "inherit" }
-        );
-      }
-
-      // 2. 准备目标目录
-      const targetClaudeDir = path.join(projectDir, ".claude");
-      fs.mkdirSync(targetClaudeDir, { recursive: true });
-
-      // 3. 复制 phase-config.json（使用预设）
-      const presetFile = path.join(PLUGIN_ROOT, "templates", "presets", preset + ".json");
-      const configSrc = fs.existsSync(presetFile) ? presetFile : path.join(PLUGIN_ROOT, "templates", "phase-config.json");
-      fs.copyFileSync(configSrc, path.join(targetClaudeDir, "phase-config.json"));
-
-      // 4. 复制 karpathy.md
-      fs.copyFileSync(
-        path.join(PLUGIN_ROOT, "templates", "karpathy.md"),
-        path.join(targetClaudeDir, "karpathy.md")
-      );
-
-      // 5. 复制 settings.local.json（权限白名单）
-      fs.copyFileSync(
-        path.join(PLUGIN_ROOT, "templates", "settings.local.json"),
-        path.join(targetClaudeDir, "settings.local.json")
-      );
-
-      // 6. full 预设：复制 check-gstack.sh
-      if (preset === "full") {
-        fs.mkdirSync(path.join(targetClaudeDir, "hooks"), { recursive: true });
-        fs.copyFileSync(
-          path.join(PLUGIN_ROOT, "scripts", "check-gstack.sh"),
-          path.join(targetClaudeDir, "hooks", "check-gstack.sh")
-        );
-      }
-
-      console.log("配置文件已复制到 .claude/");
-
-      // 7. 验证
-      const validateResult = execSync(
-        `node "${resolveScript("validate-setup.js")}" "${projectDir}"`,
-        { encoding: "utf-8" }
-      );
-      const v = JSON.parse(validateResult);
-      if (v.valid) {
-        console.log("验证通过，五阶段开发流程搭建完成。");
-        console.log("提示：hooks 由插件自动提供，无需手动配置。");
-      } else {
-        console.log("验证发现问题:", v.missing.join(", "));
-        console.log("请手动补充缺失文件。");
-      }
-      break;
+function copyMissing(source, destination) {
+  const out = path.join(project, destination);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  try {
+    fs.copyFileSync(path.join(root, source), out, fs.constants.COPYFILE_EXCL);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const expected = previousSkillHashes[source];
+    if (expected && expected.includes(createHash("sha256").update(fs.readFileSync(out)).digest("hex"))) {
+      fs.copyFileSync(path.join(root, source), out);
     }
-    case "detect": {
-      execSync(`node "${resolveScript("detect-project-phase.js")}" "${projectDir}"`, { stdio: "inherit" });
-      break;
-    }
-    case "validate": {
-      execSync(`node "${resolveScript("validate-setup.js")}" "${projectDir}"`, { stdio: "inherit" });
-      break;
-    }
-    case "check-deps": {
-      const installFlag = args.includes("--install") ? "--install" : "--check-only";
-      execSync(
-        `node "${resolveScript("install-dependencies.js")}" "${projectDir}" ${installFlag}`,
-        { stdio: "inherit" }
-      );
-      break;
-    }
-    default:
-      console.log("用法: opsx-workflow <command> <项目路径> [options]");
-      console.log("");
-      console.log("命令:");
-      console.log("  init <路径>         初始化五阶段流程");
-      console.log("  detect <路径>       检测当前阶段");
-      console.log("  validate <路径>     验证搭建完整性");
-      console.log("  check-deps <路径>   检测依赖 (--install 自动安装)");
-      console.log("");
-      console.log("选项:");
-      console.log("  --preset <name>     预设: minimal | full (默认: full)");
-      console.log("  --install           自动安装缺失依赖");
   }
 }
 
-run();
+const skill = ".agents/skills/opsx-workflow";
+const workflow = skill + "/references/workflow.md";
+
+function installSkillFiles(directory) {
+  for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if (entry.name === "__pycache__") continue;
+    if (entry.isDirectory()) installSkillFiles(file);
+    else if (entry.isFile()) copyMissing(file, file);
+  }
+}
+
+function installWorkflow(destination) {
+  copyMissing(workflow, destination);
+  const targetFile = path.join(project, destination);
+  const headings = ["## 初始化项目技术栈", "### 生成项目级开发手册", "#### 按选型生成项目规范"];
+  // 旧项目可能已定制共用流程，仅补上缺失的技术栈初始化章节。
+  for (const heading of headings) {
+    if (fs.readFileSync(targetFile, "utf8").split("\n").includes(heading)) continue;
+    const source = fs.readFileSync(path.join(root, workflow), "utf8");
+    const section = source.indexOf("\n" + heading + "\n");
+    if (section < 0) throw new Error("共用流程缺少技术栈初始化章节");
+    fs.appendFileSync(targetFile, "\n" + source.slice(section));
+  }
+}
+
+function rendererInput() {
+  const index = args.indexOf("--agreement");
+  const reuse = args.includes("--reuse");
+  if (index >= 0 && (reuse || !args[index + 1] || args[index + 1].startsWith("--"))) {
+    throw new Error("--agreement 需要文件路径，且不能与 --reuse 同用");
+  }
+  const flags = index >= 0 ? ["--agreement", path.resolve(args[index + 1])] : reuse ? ["--reuse"] : [];
+  const drafts = args.indexOf("--standards-dir");
+  if (drafts >= 0) {
+    if (!flags.length || !args[drafts + 1] || args[drafts + 1].startsWith("--")) {
+      throw new Error("--standards-dir 需要草稿目录和 --agreement 或 --reuse");
+    }
+    flags.push("--standards-dir", path.resolve(args[drafts + 1]));
+  }
+  return flags;
+}
+
+function renderClaude(flags) {
+  execFileSync("python3", [path.join(root, "scripts/render-project-guide.py"), "claude", project, ...flags], {
+    stdio: "inherit",
+  });
+}
+
+function reportSetup() {
+  const { validateSetup } = require(path.join(root, "scripts/validate-setup.js"));
+  const report = validateSetup(project);
+  console.log(JSON.stringify(report, null, 2));
+  return report.valid;
+}
+
+function init() {
+  const render = rendererInput();
+  const index = args.indexOf("--preset");
+  const preset = index < 0 ? "full" : args[index + 1];
+  if (!["minimal", "full"].includes(preset)) throw new Error("--preset 请选择 minimal 或 full");
+  if (preset === "full" && args.includes("--install")) {
+    runScript("install-dependencies.js", ["--install"]);
+  }
+  copyMissing("templates/presets/" + preset + ".json", ".claude/phase-config.json");
+  copyMissing("templates/karpathy.md", ".claude/karpathy.md");
+  copyMissing("templates/settings.local.json", ".claude/settings.local.json");
+  copyMissing("templates/standards/ai-output-understandability.md", ".claude/standards/ai-output-understandability.md");
+  copyMissing("templates/CLAUDE.md", "CLAUDE.md");
+  if (preset === "full") copyMissing("scripts/check-gstack.sh", ".claude/hooks/check-gstack.sh");
+  if (!reportSetup()) {
+    process.exitCode = 1;
+    return;
+  }
+  if (render.length) {
+    renderClaude(render);
+  } else {
+    console.log("基础配置已安装。请调用技能，按项目资料生成根手册和专项规范。");
+  }
+}
+
+// 技能名在两端相同，由宿主的项目技能目录区分。
+function install() {
+  // claude 分支沿用 init 的 --preset 和 --install 参数；codex 的安装脚本只接收项目路径。
+  if (!["codex", "claude"].includes(target) || (target === "codex" && args.length > 1)) {
+    throw new Error("用法：opsx-workflow install codex|claude [项目路径] [--preset minimal|full] [--install]");
+  }
+  if (target === "codex") {
+    // 技能目录整体安装，只补缺失文件；指令、规范和 hooks 注册由项目内的 init_project.py 完成。
+    installSkillFiles(skill);
+    installWorkflow(workflow);
+    execFileSync("python3", [path.join(project, skill, "scripts/init_project.py"), project], { stdio: "inherit" });
+    console.log("Codex 项目技能和门禁已安装，可调用 $opsx-workflow。");
+  } else {
+    init();
+    const local = ".claude/skills/opsx-workflow";
+    for (const file of ["scripts/render_project.py", "scripts/project_standards.py", "scripts/project_agreement.py", "scripts/stack_rules.py", "references/workflow.md", "references/authoring-standards.md",
+      "references/standards/ddd.md", "references/standards/errors.md", "references/standards/ai-output-understandability.md"]) {
+      copyMissing(skill + "/" + file, local + "/" + file);
+    }
+    installWorkflow(local + "/references/workflow.md");
+    copyMissing("templates/claude-project-skill.md", ".claude/skills/opsx-workflow/SKILL.md");
+    console.log("Claude 项目技能已安装，可调用 /opsx-workflow。自动 hooks 由 dev-flow 插件提供。");
+  }
+}
+
+try {
+  switch (command) {
+    case "install": install(); break;
+    case "init": init(); break;
+    case "plan": renderClaude([...rendererInput(), "--plan"]); break;
+    case "detect": runScript("detect-project-phase.js"); break;
+    case "validate": reportSetup(); break;
+    case "check-deps":
+      runScript("install-dependencies.js", [args.includes("--install") ? "--install" : "--check-only"]);
+      break;
+    default:
+      console.log("opsx-workflow install codex|claude [项目路径] [--preset minimal|full] [--install]");
+      console.log("opsx-workflow init <项目路径> [--preset minimal|full] [--install] [--agreement 文件|--reuse] [--standards-dir 目录]");
+      console.log("opsx-workflow plan <项目路径> [--agreement 文件|--reuse]");
+      console.log("opsx-workflow detect|validate|check-deps <项目路径>");
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

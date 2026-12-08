@@ -33,7 +33,7 @@ function runReminder(projectDir) {
     env,
     timeout: 5000,
   });
-  return JSON.parse(output.trim());
+  return JSON.parse(output.trim()).hookSpecificOutput;
 }
 
 function makeStateConfig(phase, overrides = {}) {

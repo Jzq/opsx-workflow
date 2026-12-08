@@ -8,6 +8,7 @@
  * 危险命令拦截也在此处理（当 guard.dangerous_commands.enabled=true 时）。
  */
 
+const { readHookEvent, projectRoot, writeHookOutput } = require("./hook-event");
 const path = require("path");
 const { detectPhase, loadConfig } = require("./phase-detector");
 
@@ -50,7 +51,7 @@ function isSourceCode(filePath, config) {
 function deny(phaseInfo, config, message) {
   const name = getPhaseName(config, phaseInfo.phase);
   const full = `[${name}] ${message}`;
-  process.stdout.write(JSON.stringify({ permissionDecision: "deny", message: full }) + "\n");
+  writeHookOutput("PreToolUse", { permissionDecision: "deny", permissionDecisionReason: full });
 }
 
 function allow() {
@@ -58,9 +59,10 @@ function allow() {
 }
 
 function main() {
-  const toolName = process.env.TOOL_NAME || "";
-  const toolInput = JSON.parse(process.env.TOOL_INPUT || "{}");
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const event = readHookEvent();
+  const toolName = event.tool_name || process.env.TOOL_NAME || "";
+  const toolInput = event.tool_input || JSON.parse(process.env.TOOL_INPUT || "{}");
+  const projectDir = projectRoot(event);
 
   const config = loadConfig(projectDir);
   const phaseInfo = detectPhase(projectDir);
@@ -76,7 +78,7 @@ function main() {
         try {
           if (new RegExp(item.pattern).test(cmd)) {
             process.stderr.write(`BLOCKED: ${item.reason || "危险命令"}\n命令：${cmd}\n`);
-            process.exit(1);
+            process.exit(2);
           }
         } catch (e) {
           process.stderr.write(`WARNING: 危险命令正则编译失败，安全保护已跳过: pattern="${item.pattern}" error=${e.message}\n`);
@@ -90,7 +92,12 @@ function main() {
     const skillName = toolInput.skill || "";
 
     // 检查 skill_routing（如 GStack 检查）
-    if (config && config.skill_routing && config.skill_routing.enabled && config.skill_routing.check_script) {
+    const routing = config && config.skill_routing;
+    const shortName = skillName.split(":").pop().replace(/^\//, "");
+    const usesGStack = Array.isArray(routing?.routes) && routing.routes.some(
+      (route) => route.skill === "/" + shortName
+    );
+    if (usesGStack && routing.enabled && routing.check_script) {
       const checkScript = config.skill_routing.check_script;
       const resolvedScript = path.resolve(projectDir, checkScript);
       if (!resolvedScript.startsWith(path.resolve(projectDir) + path.sep)) {
@@ -98,8 +105,8 @@ function main() {
         return;
       }
       try {
-        const { execSync } = require("child_process");
-        execSync("bash", [resolvedScript], {
+        const { execFileSync } = require("child_process");
+        execFileSync("bash", [resolvedScript], {
           cwd: projectDir,
           env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir, HOME: process.env.HOME },
           encoding: "utf-8",
@@ -110,7 +117,7 @@ function main() {
         try {
           const parsed = JSON.parse(stdout);
           if (parsed.permissionDecision === "deny") {
-            process.stdout.write(JSON.stringify(parsed) + "\n");
+            deny(phaseInfo, config, parsed.message || "Skill 依赖检查未通过");
             return;
           }
         } catch {
@@ -143,15 +150,21 @@ function main() {
   }
 
   // --- 通用工具守卫规则 ---
+  // Codex 的文件改动统一走 apply_patch，受影响的文件列在补丁文本里。
+  const files = toolName === "apply_patch"
+    ? [...String(toolInput.command || "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((match) => match[1].trim())
+    : [];
   const rules = guardConfig.rules || [];
   for (const rule of rules) {
     if (!rule.phases || !rule.phases.includes(phase)) continue;
-    if (!rule.tools || !rule.tools.includes(toolName)) continue;
+    const applies = rule.tools && (rule.tools.includes(toolName)
+      || (files.length > 0 && (rule.tools.includes("Edit") || rule.tools.includes("Write"))));
+    if (!applies) continue;
 
     // source_only: 仅对源码文件拦截
     if (rule.source_only) {
-      const filePath = toolInput.file_path || toolInput.path || "";
-      if (!isSourceCode(filePath, config)) continue;
+      const targets = files.length > 0 ? files : [toolInput.file_path || toolInput.path || ""];
+      if (!targets.some((file) => isSourceCode(file, config))) continue;
     }
 
     // command_pattern: 仅对匹配的命令拦截

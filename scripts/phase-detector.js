@@ -11,7 +11,21 @@
 const fs = require("fs");
 const path = require("path");
 
-const CONFIG_PATH = ".claude/phase-config.json";
+// Claude Code 读 .claude/，Codex 读 .codex/；两端共存时按 hook 的宿主选择，旧项目仅有一份时仍可读取。
+const CONFIG_PATHS = [".claude/phase-config.json", ".codex/phase-config.json"];
+
+/**
+ * 返回项目实际使用的配置路径（不存在时回退到首个候选）
+ */
+function findConfig(projectDir) {
+  const codex = process.env.OPSX_HOST === "codex" || __dirname.endsWith(path.join(".agents", "skills", "opsx-workflow", "scripts"));
+  const candidates = codex ? [...CONFIG_PATHS].reverse() : CONFIG_PATHS;
+  for (const file of candidates) {
+    const fullPath = path.join(projectDir, file);
+    if (fs.existsSync(fullPath)) return fullPath;
+  }
+  return path.join(projectDir, candidates[0]);
+}
 
 // 进程内配置缓存，避免同一 hook 调用中重复读取文件
 const _configCache = new Map();
@@ -20,7 +34,7 @@ const _configCache = new Map();
  * 加载配置文件（进程内缓存，同一路径只读一次）
  */
 function loadConfig(projectDir) {
-  const fullPath = path.join(projectDir, CONFIG_PATH);
+  const fullPath = findConfig(projectDir);
   if (_configCache.has(fullPath)) {
     return _configCache.get(fullPath);
   }
@@ -57,22 +71,15 @@ function fileContains(filePath, marker) {
 /**
  * 获取活跃 change 目录（排除归档和隐藏目录）
  */
-function getActiveChange(changesDir, archiveDirName) {
+function listActiveChanges(changesDir, archiveDirName) {
   try {
-    const entries = fs.readdirSync(changesDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (
-        entry.isDirectory() &&
-        entry.name !== archiveDirName &&
-        !entry.name.startsWith(".")
-      ) {
-        return entry.name;
-      }
-    }
-  } catch {
-    // 目录不存在
+    return fs.readdirSync(changesDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== archiveDirName && !entry.name.startsWith("."))
+      .map((entry) => entry.name);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
   }
-  return null;
 }
 
 /**
@@ -129,7 +136,16 @@ function detectFilesystem(config, projectDir) {
   const changesDir = path.join(projectDir, fsConfig.state_dir);
   const archiveDirName = fsConfig.archive_dir_name || "archive";
 
-  const change = getActiveChange(changesDir, archiveDirName);
+  // 按会话选择 change，避免并行任务误用其他变更的 QA 结论。
+  const active = listActiveChanges(changesDir, archiveDirName);
+  const selected = process.env.OPSX_CHANGE;
+  if (selected ? !active.includes(selected) : active.length > 1) {
+    return {
+      phase: 1, change: null, changeDir: null, qaFailed: false,
+      reason: "请通过 OPSX_CHANGE 指定本次活跃 change：" + active.join("、"),
+    };
+  }
+  const change = selected || active[0];
   const changeDir = change ? path.join(changesDir, change) : null;
 
   for (const rule of fsConfig.rules) {
@@ -256,7 +272,7 @@ function detectPhase(projectDir) {
  */
 function detectLegacy(projectDir) {
   const changesDir = path.join(projectDir, "openspec/changes");
-  const change = getActiveChange(changesDir, "archive");
+  const change = listActiveChanges(changesDir, "archive")[0];
   if (!change) {
     return { phase: 1, change: null, changeDir: null, reason: "无活跃change(legacy)", qaFailed: false };
   }
@@ -322,4 +338,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 
-module.exports = { detectPhase, writePhaseState, loadConfig };
+module.exports = { detectPhase, writePhaseState, loadConfig, findConfig, CONFIG_PATHS };

@@ -6,11 +6,11 @@
 
   "pipeline": {
     "phases": {
-      "1": { "name": "需求澄清", "description": "需求澄清与方案设计", "superpowers": false, "reminder": "proposal.md 用白话写清需求边界；用户原话与 AI 推断分开列出；待确认问题单独成节" },
-      "2": { "name": "任务规划", "description": "任务规划与确认", "superpowers": false, "reminder": "design.md 先结论后细节，架构图/流程图按需；tasks.md 每任务有验收标准和验证方式" },
-      "3": { "name": "编码执行", "description": "编码执行与迭代", "superpowers": true, "reminder": "勾任务时补一行实际变更；全部 DONE 前必须输出：三句话说明做了什么 + 哪里最没把握/未验证" },
-      "4": { "name": "质量门禁", "description": "质量门禁校验", "superpowers": true, "reminder": "qa_report.md 末尾加置信度声明：已验证/静态分析/未验证/推测 分档列出，不得虚构测试结果" },
-      "5": { "name": "提交归档", "description": "提交归档与清理", "superpowers": true, "reminder": "生成 walkthrough.md（变更概述/系统变化/验证结果/遗留问题）；commit message 必须人能一遍读懂" }
+      "1": { "name": "需求澄清", "description": "明确结果、验收证据和授权范围", "superpowers": false, "reminder": "区分需求与推断。待决事项解决后可进入设计，用户指定的评审点优先。" },
+      "2": { "name": "架构与规划", "description": "设计与任务自审", "superpowers": false, "reminder": "自审通过进入编码。有实质性待决事项或指定评审点时才等待用户。" },
+      "3": { "name": "编码执行", "description": "实现并验证", "superpowers": true, "reminder": "小修直接验证；完整任务逐项记录变更，完成后进入质量门禁。" },
+      "4": { "name": "质量门禁", "description": "逐项核验需求与证据", "superpowers": true, "reminder": "记录验证环境和证据。失败回编码；需要用户设备、权限或业务判断时记录最小验收操作。" },
+      "5": { "name": "复盘改进与交付", "description": "验证防复发措施后按授权交付", "superpowers": true, "reminder": "复盘返工和漏测。用失败样例验证回归测试或配置检查；有新改动则撤下旧 PASS，回编码并重新 QA。在 walkthrough 中记录证据，按已有授权交付。" }
     }
   },
 
@@ -29,11 +29,11 @@
       "state_dir": "openspec/changes",
       "archive_dir_name": "archive",
       "rules": [
-        { "phase": 1, "condition": "no_active_change", "reason": "无活跃change" },
+        { "phase": 3, "condition": "no_active_change", "reason": "无活跃 change，小修直接验证，完整任务先创建 change" },
         { "phase": 1, "condition": "file_missing", "path": "{change_dir}/proposal.md", "reason": "proposal.md 不存在" },
-        { "phase": 1, "condition": "file_not_contains", "path": "{change_dir}/proposal.md", "marker": "STATUS: APPROVED", "reason": "proposal 未批准" },
+        { "phase": 1, "condition": "file_not_contains", "path": "{change_dir}/proposal.md", "marker": "STATUS: APPROVED", "reason": "需求尚未就绪" },
         { "phase": 2, "condition": "file_missing", "path": "{change_dir}/tasks.md", "reason": "tasks.md 不存在" },
-        { "phase": 2, "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: PENDING_REVIEW", "reason": "tasks 待审核" },
+        { "phase": 2, "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: PENDING_REVIEW", "reason": "等待指定评审或业务决定" },
         { "phase": 3, "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: IN_PROGRESS", "reason": "编码执行中" },
         { "phase": 4, "condition": "all_of", "checks": [
           { "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: DONE" },
@@ -42,11 +42,17 @@
         { "phase": 5, "condition": "all_of", "checks": [
           { "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: DONE" },
           { "condition": "file_contains", "path": "{change_dir}/qa_report.md", "marker": "RESULT: PASS" }
-        ], "reason": "QA通过，可提交归档" },
+        ], "reason": "QA 通过，复盘改进并按授权交付" },
         { "phase": 4, "condition": "all_of", "checks": [
           { "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: DONE" },
           { "condition": "file_contains", "path": "{change_dir}/qa_report.md", "marker": "RESULT: FAIL" }
-        ], "reason": "质量门禁（QA未通过）", "qa_failed": true }
+        ], "reason": "质量门禁（QA未通过）", "qa_failed": true },
+        { "phase": 4, "condition": "all_of", "checks": [
+          { "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: DONE" },
+          { "condition": "file_contains", "path": "{change_dir}/qa_report.md", "marker": "RESULT: NEEDS_USER_TEST" }
+        ], "reason": "等待必需的用户验收" },
+        { "phase": 4, "condition": "file_contains", "path": "{change_dir}/tasks.md", "marker": "STATUS: DONE", "reason": "等待本轮 QA 证据" },
+        { "phase": 2, "condition": "file_exists", "path": "{change_dir}/tasks.md", "reason": "任务规划中" }
       ]
     },
 
@@ -68,11 +74,11 @@
     "_comment": "操作守卫规则：按阶段拦截不合规的工具调用",
     "rules": [
       { "phases": [1, 2], "tools": ["Edit", "Write"], "source_only": true, "reason": "需求/规划阶段禁止编辑源码，请先完成方案设计" },
-      { "phases": [4], "tools": ["Bash"], "command_pattern": "^git\\s+commit", "when_qa_failed": true, "reason": "QA 未通过，禁止提交，请返回编码阶段修复" }
+      { "phases": [4], "tools": ["Bash"], "command_pattern": "^git\\s+commit", "reason": "待 QA 通过并完成复盘后按授权提交" }
     ],
     "skill_rules": [
       { "phases": [1, 2], "skill_patterns": ["apply"], "reason": "编码执行尚未启动，无法执行编码类操作" },
-      { "phases": [3, 4], "skill_patterns": ["archive", "ship"], "reason": "当前阶段不允许归档/提交" }
+      { "phases": [1, 2, 3, 4], "skill_patterns": ["archive", "ship"], "reason": "当前阶段不允许归档/提交" }
     ],
     "dangerous_commands": {
       "_comment": "通用危险命令拦截，与阶段无关，始终生效",

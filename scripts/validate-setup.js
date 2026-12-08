@@ -26,10 +26,10 @@ const REQUIRED_DIRS = [
   ".claude/standards",
 ];
 
-function main() {
-  const projectDir = process.argv[2] || ".";
+function validateSetup(projectDir) {
   const missing = [];
   const warnings = [];
+  const errors = [];
 
   // 检查必需文件
   for (const file of REQUIRED_FILES) {
@@ -117,7 +117,7 @@ function main() {
       }
 
     } catch (e) {
-      warnings.push(`phase-config.json 解析失败: ${e.message}`);
+      errors.push(`phase-config.json 解析失败: ${e.message}`);
     }
   }
 
@@ -130,7 +130,7 @@ function main() {
         warnings.push("settings.local.json 缺少 permissions.allow 配置");
       }
     } catch (e) {
-      warnings.push(`settings.local.json 解析失败: ${e.message}`);
+      errors.push(`settings.local.json 解析失败: ${e.message}`);
     }
   }
 
@@ -147,17 +147,22 @@ function main() {
   if (config && config.detection && config.detection.strategy === "state-file" && config.detection.state_file) {
     const statePath = path.join(projectDir, config.detection.state_file.path || ".claude/phase-state.json");
     if (!fs.existsSync(statePath)) {
-      warnings.push("state-file 策略的状态文件尚未创建（首次运行将自动生成）");
+      warnings.push("state-file 策略的状态文件尚未创建（首次使用时按任务分流写入）");
     }
   }
 
-  const result = {
-    valid: missing.length === 0,
+  return {
+    valid: missing.length === 0 && errors.length === 0,
+    errors,
     missing,
     warnings,
   };
 
-  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 
-main();
+module.exports = { validateSetup };
+
+if (require.main === module) {
+  const result = validateSetup(process.argv[2] || ".");
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+}

@@ -1,8 +1,8 @@
 {
   "name": "dev-flow",
   "displayName": "OpsX Five-Phase Workflow",
-  "version": "2.1.0",
-  "description": "Config-driven five-phase automated development workflow for Claude Code. Phase detection, operation guards, and dangerous command interception via hooks.",
+  "version": "2.2.8",
+  "description": "Config-driven five-phase development workflow for Claude Code and Codex. Phase detection, operation guards, and dangerous command interception via hooks.",
   "author": {
     "name": "jizhiqiang"
   },

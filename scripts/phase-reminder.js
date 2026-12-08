@@ -6,6 +6,7 @@
  * 每次用户输入时注入当前阶段信息和允许/禁止操作列表。
  */
 
+const { readHookEvent, projectRoot, writeHookOutput } = require("./hook-event");
 const { detectPhase, loadConfig } = require("./phase-detector");
 
 /**
@@ -45,7 +46,8 @@ function derivePhaseOps(config, phase) {
 }
 
 function main() {
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const event = readHookEvent();
+  const projectDir = projectRoot(event);
   const config = loadConfig(projectDir);
   const phaseInfo = detectPhase(projectDir);
 
@@ -96,7 +98,7 @@ function main() {
     }
   }
 
-  process.stdout.write(JSON.stringify({ additionalContext: context }) + "\n");
+  writeHookOutput("UserPromptSubmit", { additionalContext: context });
 }
 
 main();

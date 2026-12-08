@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Skill|Edit|Write|Bash",
+        "matcher": "Skill|Edit|Write|Bash|apply_patch",
         "hooks": [
           {
             "type": "command",
@@ -13,7 +13,6 @@
     ],
     "UserPromptSubmit": [
       {
-        "matcher": "",
         "hooks": [
           {
             "type": "command",
@@ -24,7 +23,6 @@
     ],
     "SessionStart": [
       {
-        "matcher": "",
         "hooks": [
           {
             "type": "command",

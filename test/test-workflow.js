@@ -737,3 +737,52 @@ withProject("局部团队条款按来源取代冲突的内置规则", dir => {
   assert.match(read("tech-stack"), /### 前端构建配置\n客户端可读取的构建变量和静态资源不得包含服务端凭证/);
   assert.doesNotMatch(read("tech-stack"), /^## (依据|适用的内置条款)/m);
 });
+
+withProject("按技术职责直接交付 Markdown 并逐字保留团队原文", dir => {
+  const draft = path.join(dir, "draft");
+  fs.mkdirSync(draft);
+  const docs = {
+    "tech-stack": "# 技术选型\n\n## 服务职责\n\nGo 接入调用边界。\n",
+    go: "# Go 开发规范\n\n## 包和依赖方向\n\n用例包只依赖领域类型和仓储接口。\n\n## 请求边界\n\n调用链传递 context。\n",
+    "team-guide": "# 团队原文\r\n\r\n## 依据\r\n仍按已采用约定执行。",
+  };
+  for (const [key, text] of Object.entries(docs)) fs.writeFileSync(path.join(draft, key + ".md"), text);
+  const source = { title: "测试来源", url: "https://example.org/", consulted: "验证来源保存在约定中" };
+  const facts = {
+    name: "直接编写规范样例", developer: "测试", overview: "Markdown 导入", stack: "Go",
+    architecture: "命令调用应用用例", health: "go test ./...", basis: "用户确认",
+    technologies: { planned: ["go", "统一异常处理"] }, open_decisions: ["error-ranges"],
+    project_documents: {
+      "tech-stack": { kind: "authored", source: "项目选型" },
+      go: { kind: "authored", source: "开发指南" },
+      "team-guide": { kind: "provided", source: "团队原文" },
+    },
+    research: { "tech-stack": [source], go: [source] },
+  };
+  const agreement = path.join(dir, "facts.json");
+  fs.writeFileSync(agreement, JSON.stringify(facts));
+  for (const host of ["claude", "codex"]) {
+    const dest = path.join(dir, host);
+    fs.mkdirSync(dest);
+    const command = [generators[host], host, dest];
+    const args = ["--agreement", agreement, "--standards-dir", draft];
+    const rendered = spawnSync("python3", [...command, ...args], { encoding: "utf8" });
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const folder = path.join(dest, "." + host);
+    for (const [key, text] of Object.entries(docs)) {
+      if (key === "tech-stack") continue;
+      assert.equal(fs.readFileSync(path.join(folder, "standards", key + ".md"), "utf8"), text);
+    }
+    const stack = fs.readFileSync(path.join(folder, "standards/tech-stack.md"), "utf8");
+    assert.ok(stack.startsWith(docs["tech-stack"]));
+    assert.match(stack, /号段待确认/);
+    const errors = fs.readFileSync(path.join(folder, "standards/errors.md"), "utf8");
+    assert.match(errors, /号段待确认/);
+    assert.match(errors, /Router 禁止手写异常转换/);
+    assert.doesNotMatch(errors, /\n## 依据/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "project-agreement.json"))).standard_layout, "markdown");
+    execFileSync("python3", [...command, ...args]);
+    execFileSync("python3", [...command, "--reuse"]);
+    assert.equal(fs.readFileSync(path.join(folder, "standards/go.md"), "utf8"), docs.go);
+  }
+});

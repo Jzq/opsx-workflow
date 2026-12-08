@@ -56,12 +56,16 @@ BUILTIN = {"ddd", "errors", "ai-output-understandability"}
 STANDALONE_HEADINGS = {"依据", "适用的内置条款"}
 
 
-def authored_rules(key, body):
+def authored_rules(key, body, flexible=False):
     # 构建依据写在约定的 source，强制条款写到开发正文，避免重复的独立章节。
     for title, _ in sections(body, level=None):
         name = re.sub(r"^(?:[0-9]+|[一二三四五六七八九十]+)[.、]\s*", "", section_key(title))
         if name.rstrip(" #：:") in STANDALONE_HEADINGS:
             raise ValueError(f"{key}.md 请把“{name}”合入项目约定或对应开发小节")
+    if flexible:
+        if not any(line.strip() and not line.lstrip().startswith("#") for line in body.splitlines()):
+            raise ValueError(f"{key}.md 缺少正文，请按技术职责填写开发规范")
+        return body
     heading = "目录与编码约束" if key == "tech-stack" else "编码约束"
     for title, content in sections(body):
         if section_key(title) == heading:
@@ -99,7 +103,9 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
     docs.update(topics)
     provided_docs = {key for key, entry in entries.items()
                      if isinstance(entry, dict) and entry.get("kind") == "provided"}
-    researched = data.get("standard_layout") == "researched" or not legacy
+    layout = data.get("standard_layout")
+    flexible = layout == "markdown"
+    researched = layout in ("markdown", "researched") or not legacy
     if not researched:
         docs.update(entries)
     else:
@@ -130,7 +136,7 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
                 "research_documents": sorted(research_docs)}
     specs, originals, reading_triggers = {}, {}, {}
     # 重放旧约定仍可使用旧正文。明确重写或首次生成时校验新的编写规则。
-    integrated = researched or data.get("standard_layout") == "integrated"
+    integrated = researched or layout == "integrated"
     for key in sorted(docs):
         if key not in entries:
             if key not in BUILTIN or key in by_doc:
@@ -147,7 +153,7 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
             reading_triggers[key] = trigger.strip()
         body = entry["text"]
         provided = entry["kind"] == "provided"
-        rules_body = authored_rules(key, body) if integrated and not provided else body
+        rules_body = authored_rules(key, body, flexible=flexible) if integrated and not provided else body
         for clause in by_doc.get(key, []):
             if clause["text"] not in rules_body:
                 raise ValueError(f"{key}.md 遗漏了来自 {clause['source']} 的项目条款，请放入对应开发小节")

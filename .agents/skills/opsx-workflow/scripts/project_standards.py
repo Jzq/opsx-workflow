@@ -113,7 +113,7 @@ def contains_rules(proposed, old, host):
     return all(any(line == item for line in remaining) for item in lines(old))
 
 
-def prepare_standards(directory, references, folder, keys, specs, architecture, inherited, pending, originals):
+def prepare_standards(directory, references, folder, keys, specs, architecture, inherited, pending, originals, *, flexible=False):
     if not isinstance(keys, list) or any(
             not isinstance(k, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", k) for k in keys):
         raise ValueError("请从已确认的技术栈和适用规则填写 standard_keys（规范文件名去掉 .md）")
@@ -157,7 +157,8 @@ def prepare_standards(directory, references, folder, keys, specs, architecture, 
                 # 保留旧版项目记录，同时让后续开发能区分旧待定项与本轮确认的选型。
                 old += "\n\n以上为升级前的选型记录，待定项的当前状态见下文“选型结论”。\n"
             proposed = complete_document(old, incoming) if incoming else old
-            validate_specialty(key, proposed)
+            if not flexible:
+                validate_specialty(key, proposed)
         if key in pending:
             items = "\n".join("- 待确认：" + item for item in pending[key])
             proposed = complete_document(proposed, "## 待确认的项目决定\n\n" + items)

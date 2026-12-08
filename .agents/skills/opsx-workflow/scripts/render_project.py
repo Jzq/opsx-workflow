@@ -13,12 +13,29 @@ from project_standards import prepare_standards, project_paths, sections, workfl
 from project_agreement import (lock_project, read_agreement, inherited_rules, check_edits, digest,
                                state_path, write_json, write_text, contains_rules)
 
+def read_standard_drafts(data, directory):
+    entries = data.get("project_documents") if isinstance(data, dict) else None
+    if not directory.is_dir() or not isinstance(entries, dict):
+        raise ValueError("--standards-dir 需要 Markdown 草稿目录及 project_documents 元数据")
+    entries = entries.copy()
+    drafts = sorted(directory.glob("*.md"))
+    if not drafts:
+        raise ValueError("草稿目录没有 Markdown 规范")
+    # 正文直接取自编辑好的文件。保留 CRLF 和末尾空行，供团队原文逐字节落地。
+    for file in drafts:
+        if not isinstance(entries.get(file.stem), dict):
+            raise ValueError(f"{file.name} 未在项目约定中登记")
+        entries[file.stem] = {**entries[file.stem], "text": file.read_bytes().decode("utf-8")}
+    return {**data, "project_documents": entries, "standard_layout": "markdown"}
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("platform", choices=["claude", "codex"])
 parser.add_argument("project", type=Path)
 inputs = parser.add_mutually_exclusive_group()
 inputs.add_argument("--agreement", type=Path, help="从已确认的项目约定初始化")
 inputs.add_argument("--reuse", action="store_true", help="直接复用本项目已有的约定")
+parser.add_argument("--standards-dir", type=Path, help="读取已经写好的 Markdown 规范草稿")
 parser.add_argument("--plan", action="store_true", help="只列出技术规范、内置模板、项目强制条款和待定项")
 args = parser.parse_args()
 root = args.project
@@ -33,6 +50,8 @@ try:
     else:
         raw = sys.stdin.buffer.read().decode("utf-8")
         supplied = json.loads(raw) if raw.strip() else None
+    if args.standards_dir is not None and supplied is not None and not args.plan:
+        supplied = read_standard_drafts(supplied, args.standards_dir)
     agreement, data = read_agreement(root, folder, supplied)
 except (ValueError, OSError) as error:
     parser.error(str(error))
@@ -61,8 +80,10 @@ name, overview, stack, architecture, health, basis = map(field, (
 overview, stack, architecture, health, basis = (
     workflow_links(project_paths(text, folder), folder) for text in (overview, stack, architecture, health, basis)
 )
-agreement_facts = data
 try:
+    if args.standards_dir is not None and supplied is None:
+        data = read_standard_drafts(data, args.standards_dir)
+    agreement_facts = data
     data = derive(data, legacy=agreement.exists() or args.agreement is not None)
 except ValueError as error:
     parser.error(str(error))
@@ -136,7 +157,9 @@ try:
             raise ValueError("流程待确认事项应为文本列表")
         workflow_inputs.append("\n".join("- 待确认：" + item for item in items))
     originals = data.get("originals", {}) if "project_documents" in agreement_facts else {}
-    documents = prepare_standards(standards, references, folder, keys, specs, architecture, inherited, pending, originals)
+    flexible = data.get("standard_layout") == "markdown"
+    documents = prepare_standards(standards, references, folder, keys, specs, architecture, inherited, pending, originals,
+                                  flexible=flexible)
     always = set(always) - {"workflow"}
     for key, text in documents.items():
         if any(marker in text for marker in ("每次会话中自动加载", "每次会话自动加载", "每次会话开始时必须")):
@@ -145,7 +168,7 @@ try:
     other = ".codex" if claude else ".claude"
     if (root / other / "standards").is_dir():
         peer = prepare_standards(root / other / "standards", references, other, keys, specs,
-                                 project_paths(data["architecture"], other), inherited, pending, originals)
+                                 project_paths(data["architecture"], other), inherited, pending, originals, flexible=flexible)
         check_edits(root, root / other / "standards", peer)
 except (ValueError, OSError) as error:
     parser.error(str(error))

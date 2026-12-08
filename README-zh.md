@@ -15,6 +15,8 @@ node bin/opsx-workflow install claude /path/to/project
 
 两端的项目技能都叫 `opsx-workflow`。在 Codex 中使用 `$opsx-workflow`，在 Claude Code 中使用 `/opsx-workflow`。安装后调用技能并说“初始化项目”：新项目先确认技术栈，再生成技术栈规范和项目手册；已有项目直接从代码识别。Claude Code 项目不用 OpenSpec 时，在命令末尾加 `--preset minimal`。
 
+规范沿用 2.1.0 的框架级 Markdown 写法。团队已有文档按原文采用；缺失的专题结合项目和实际查阅的资料逐份编写。约定文件保存选型、待定项与来源，生成器以 `--standards-dir` 导入 Markdown。
+
 - Codex：技能复制到 `.agents/skills/opsx-workflow/`，生成或补全 `AGENTS.md`、`.codex/standards/` 和 `.codex/phase-config.json`，并把阶段守卫登记到 `.codex/hooks.json`。项目在 Codex 中受信任后 hooks 才运行，可在 `/hooks` 中审核。两端共存时分别读取各自的阶段配置。
 - Claude Code：写入 `.claude/` 下的配置、规范和项目技能。自动 hooks 由下方插件提供。
 

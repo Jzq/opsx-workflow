@@ -65,8 +65,8 @@ function main() {
   const projectDir = projectRoot(event);
 
   const config = loadConfig(projectDir);
-  const phaseInfo = detectPhase(projectDir);
-  const { phase, qaFailed } = phaseInfo;
+  const phaseInfo = detectPhase(projectDir, require("./runtime").sessionId(event));
+  const { phase } = phaseInfo;
   const guardConfig = (config && config.guard) || {};
 
   // --- 危险命令拦截（与阶段无关） ---
@@ -152,36 +152,53 @@ function main() {
   // --- 通用工具守卫规则 ---
   // Codex 的文件改动统一走 apply_patch，受影响的文件列在补丁文本里。
   const files = toolName === "apply_patch"
-    ? [...String(toolInput.command || "").matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((match) => match[1].trim())
+    ? [...String(toolInput.command || "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((match) => match[1].trim())
     : [];
-  const rules = guardConfig.rules || [];
-  for (const rule of rules) {
-    if (!rule.phases || !rule.phases.includes(phase)) continue;
-    const applies = rule.tools && (rule.tools.includes(toolName)
-      || (files.length > 0 && (rule.tools.includes("Edit") || rule.tools.includes("Write"))));
-    if (!applies) continue;
-
-    // source_only: 仅对源码文件拦截
-    if (rule.source_only) {
-      const targets = files.length > 0 ? files : [toolInput.file_path || toolInput.path || ""];
-      if (!targets.some((file) => isSourceCode(file, config))) continue;
+  // 跨仓补丁按文件归属分别检查。父目录的阶段和子仓库的阶段都必须允许。
+  const targets = files.length ? files : [toolInput.file_path || toolInput.path || ""];
+  // 从工作区根目录执行 git -C 时，提交目标由命令指定，事件 cwd 仍可能是根目录。
+  const gitTargets = toolName === "Bash" ? [...String(toolInput.command || "").matchAll(
+    /(?:^|[;&|])\s*git\s+(?:-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s+)?(?:commit|push)\b/g
+  )].map(match => path.resolve(event.cwd || projectDir, match[1] || match[2] || match[3] || ".")) : [];
+  const scopes = new Map([[projectDir, targets]]);
+  for (const name of config?.workspace_projects || []) {
+    const child = path.resolve(projectDir, name);
+    const local = targets.map(file => path.resolve(event.cwd || projectDir, file))
+      .filter(file => file.startsWith(child + path.sep));
+    if (local.length || gitTargets.some(dir => dir === child || dir.startsWith(child + path.sep))) scopes.set(child, local);
+  }
+  for (const [root, paths] of scopes) {
+    const current = root === projectDir ? config : loadConfig(root);
+    if (root !== projectDir && !current) {
+      deny(phaseInfo, config, "目标仓库缺少可读取的阶段配置");
+      return;
     }
-
-    // command_pattern: 仅对匹配的命令拦截
-    if (rule.command_pattern && toolName === "Bash") {
-      const cmd = (toolInput.command || "").trim();
-      try {
-        if (!new RegExp(rule.command_pattern).test(cmd)) continue;
-      } catch {
-        continue;
+    const info = root === projectDir ? phaseInfo : detectPhase(root, require("./runtime").sessionId(event));
+    // 3.0 任务的验收绑定工作区摘要。改动前必须先撤回结论，避免继续使用旧证据。
+    if (gitTargets.length && (info.level || info.status === "BLOCKED") && (info.phase !== 5 || info.status !== "PASS")) {
+      deny(info,current,"必需验收尚未通过，禁止提交和推送");
+      return;
+    }
+    const sourceConfig = current?.source_patterns?.length ? current : {source_patterns:["src/","app/","lib/","packages/","scripts/","test/","tests/"]};
+    if (info.level && info.phase !== 3 && paths.some(file => isSourceCode(file,sourceConfig))) {
+      deny(info,current,info.phase < 3 ? "需求和设计完成后再修改源码" : "先用 reopen 退回编码并重新验证");
+      return;
+    }
+    for (const rule of current?.guard?.rules || []) {
+      if (!rule.phases?.includes(info.phase) || (rule.when_qa_failed && !info.qaFailed)) continue;
+      if (!rule.tools?.includes(toolName === "MultiEdit" ? "Edit" : toolName) &&
+          !(files.length && rule.tools?.some(name => ["Edit", "Write"].includes(name)))) continue;
+      if (rule.source_only && !paths.some(file => isSourceCode(file, current))) continue;
+      if (rule.command_pattern && toolName === "Bash") {
+        try {
+          if (!new RegExp(rule.command_pattern).test((toolInput.command || "").trim())) continue;
+        } catch {
+          continue;
+        }
       }
+      deny(info, current, rule.reason || "当前阶段不允许此操作");
+      return;
     }
-
-    // when_qa_failed: 仅在 QA 失败时拦截
-    if (rule.when_qa_failed && !qaFailed) continue;
-
-    deny(phaseInfo, config, rule.reason || "当前阶段不允许此操作");
-    return;
   }
 
   allow();

@@ -30,6 +30,27 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\" && node .agents/skills/opsx-workflow/scripts/observe.js"
+          }
+        ],
+        "matcher": "Bash|apply_patch"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\" && node .agents/skills/opsx-workflow/scripts/observe.js"
+          }
+        ]
+      }
     ]
   }
 }

@@ -181,6 +181,11 @@ try:
         if any(marker in text for marker in ("每次会话中自动加载", "每次会话自动加载", "每次会话开始时必须")):
             always.add(key)
     previous = check_edits(root, standards, documents)
+    shared = root / ".opsx"
+    if (shared / "config.json").exists():
+        # 同一个约定按宿主生成可直接使用的视图；共享正文使用稳定路径，写前校验手动更改。
+        common_docs = {key: project_paths(value, ".opsx") for key, value in documents.items()}
+        common_previous = check_edits(root, shared / "standards", common_docs)
     other = ".codex" if claude else ".claude"
     if (root / other / "standards").is_dir():
         peer = prepare_standards(root / other / "standards", references, other, keys, specs,
@@ -272,6 +277,8 @@ config_path = root / folder / "phase-config.json"
 if config_path.exists():
     config = json.loads(config_path.read_text(encoding="utf-8"))
     patterns = data.get("source_patterns")
+    if patterns is None and data.get("components"):
+        patterns = list(dict.fromkeys(path for component in data["components"] for path in component.get("source_paths", [])))
     if patterns is None:
         candidates = ("src", "app", "lib", "tests", "backend/app", "backend/src", "backend/tests",
                       "frontend/src", "frontend/tests")
@@ -283,7 +290,8 @@ if config_path.exists():
                 ["src/", "lib/", "app/", "tests/"])
 # 所有文档及输入均通过验证后发布。同一文件原子替换，写入中断可用同一约定重试。
 write_json(agreement, {**agreement_facts, "inherited_standards": inherited} if inherited else agreement_facts)
-if config_path.exists() and patterns and config.get("source_patterns") in defaults and config["source_patterns"] != patterns:
+if (config_path.exists() and (patterns or data.get("components")) and config.get("source_patterns") in defaults
+        and config["source_patterns"] != patterns):
     config["source_patterns"] = patterns
     write_json(config_path, config)
 # 团队自有规范也可能以相对链接引用旧流程，迁移时同步其指向。
@@ -297,6 +305,11 @@ for key, value in documents.items():
 previous.pop("workflow", None)
 previous.update({key: digest(value) for key, value in documents.items()})
 write_json(state_path(root, folder), previous)
+if (shared / "config.json").exists():
+    for key, value in common_docs.items():
+        write_text(shared / "standards" / (key + ".md"), value)
+    common_previous.update({key: digest(value) for key, value in common_docs.items()})
+    write_json(state_path(root, ".opsx"), common_previous)
 
 # 索引也涵盖团队已有的专项规范，避免升级以后已有约束变得不可发现。
 usage = {"tech-stack": "编码前", "architecture": "调整模块边界前", "ddd": "修改领域逻辑前",
@@ -337,6 +350,16 @@ guidance = "\n".join(line for line in project_intro.splitlines() if not re.match
 guidance = re.sub(r"\n{3,}", "\n\n", guidance).strip()
 if claude:
     guidance += " 跨会话时，在当前 change 记录下一步、阻塞条件和已有证据。"
+component_lines = []
+for component in data.get("components", []):
+    tech = "、".join(component.get("technologies", [])) or "待确认"
+    paths = "、".join(f"`{path}`" for path in component.get("source_paths", [])) or "待确认"
+    topics = "、".join(f"`{topic}.md`" for topic in dict.fromkeys(component["topics"]))
+    component_lines.append(
+        f"- **{component['name']}**　{component['responsibility']}。技术为 {tech}，范围为 {paths}。"
+        f"项目依据见 {component['evidence']}。验证入口与状态见 {component['validation']} 专项见 {topics}。"
+    )
+component_section = "\n\n## 项目组件\n\n" + "\n".join(component_lines) if component_lines else ""
 body = f"""{start}
 # 项目规范 · {name}
 
@@ -370,7 +393,7 @@ body = f"""{start}
 
 ## 架构约束
 
-{architecture}
+{architecture}{component_section}
 
 ## 项目信息
 

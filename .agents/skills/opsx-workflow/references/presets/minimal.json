@@ -1,0 +1,115 @@
+{
+  "_comment": "OpsX 项目阶段适配配置",
+  "version": 1,
+  "pipeline": {
+    "phases": {
+      "1": {
+        "name": "需求澄清",
+        "description": "明确结果、验收证据和授权范围",
+        "reminder": "区分需求与推断。待决事项解决后可进入设计，用户指定的评审点优先。"
+      },
+      "2": {
+        "name": "架构与规划",
+        "description": "设计与任务自审",
+        "reminder": "自审通过进入编码。有实质性待决事项或指定评审点时才等待用户。"
+      },
+      "3": {
+        "name": "编码执行",
+        "description": "实现并验证",
+        "reminder": "L1 直接验证，L2 简要规划后实现与审查，L3 使用完整流程。"
+      },
+      "4": {
+        "name": "质量门禁",
+        "description": "逐项核验需求与证据",
+        "reminder": "记录验证环境和证据。失败回编码；需要用户设备、权限或业务判断时记录最小验收操作。"
+      },
+      "5": {
+        "name": "复盘改进与交付",
+        "description": "验证防复发措施后按授权交付",
+        "reminder": "复盘返工和漏测。用失败样例验证回归测试或配置检查；有新改动则撤下旧 PASS，回编码并重新 QA。在 walkthrough 中记录证据，按已有授权交付。"
+      }
+    }
+  },
+  "detection": {
+    "strategy": "state-file",
+    "state_file": {
+      "path": ".codex/phase-state.json",
+      "template": {
+        "phase": 1,
+        "reason": "初始状态",
+        "change": null,
+        "qa_failed": false,
+        "updated_at": ""
+      }
+    }
+  },
+  "source_patterns": [
+    "src/",
+    "lib/",
+    "app/",
+    "tests/"
+  ],
+  "guard": {
+    "rules": [
+      {
+        "phases": [
+          1,
+          2
+        ],
+        "tools": [
+          "Edit",
+          "Write"
+        ],
+        "source_only": true,
+        "reason": "需求/规划阶段禁止编辑源码，请先完成方案设计"
+      },
+      {
+        "phases": [
+          4
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "command_pattern": "^git\\s+commit",
+        "reason": "待 QA 通过并完成复盘后按授权提交"
+      }
+    ],
+    "skill_rules": [],
+    "dangerous_commands": {
+      "enabled": true,
+      "patterns": [
+        {
+          "pattern": "rm\\s+-rf\\s+[/~]",
+          "reason": "禁止删除根/home目录"
+        },
+        {
+          "pattern": "git\\s+push\\s+--force\\s+origin\\s+(main|master)",
+          "reason": "禁止强推主分支"
+        },
+        {
+          "pattern": "DROP\\s+(DATABASE|TABLE)\\s+\\w+",
+          "reason": "禁止直接删库/表"
+        },
+        {
+          "pattern": "curl[^|]+\\|\\s*(bash|sh)",
+          "reason": "禁止管道执行远程脚本"
+        }
+      ]
+    }
+  },
+  "environment": {
+    "checks": [
+      {
+        "name": "Node.js",
+        "type": "command",
+        "command": "node --version",
+        "required": true
+      }
+    ]
+  },
+  "skill_routing": {
+    "enabled": false,
+    "routes": []
+  },
+  "reminder_mode": "on-change"
+}

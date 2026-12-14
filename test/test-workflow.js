@@ -483,7 +483,9 @@ withProject("共享约定跨入口复用，拒绝另定项目决定，决定获�
     const args = platform === "claude" ? ["--agreement", source] : ["--reuse"];
     execFileSync("python3", [local, platform, dir, ...args]);
   }
-  const agreement = path.join(dir, ".claude/project-agreement.json");
+  const agreement = path.join(dir, ".opsx/project-agreement.json");
+  assert.ok(fs.existsSync(agreement));
+  assert.ok(!fs.existsSync(path.join(dir, ".claude/project-agreement.json")));
   assert.ok(!fs.existsSync(path.join(dir, ".codex/project-agreement.json")));
   const doc = host => fs.readFileSync(path.join(dir, "." + host, "standards/fastapi.md"), "utf8");
   assert.equal(doc("claude"), doc("codex"));
@@ -736,6 +738,142 @@ withProject("局部团队条款按来源取代冲突的内置规则", dir => {
   assert.doesNotMatch(read("fastapi"), /路由校验请求并调用业务用例/);
   assert.match(read("tech-stack"), /### 前端构建配置\n客户端可读取的构建变量和静态资源不得包含服务端凭证/);
   assert.doesNotMatch(read("tech-stack"), /^## (依据|适用的内置条款)/m);
+});
+
+withProject("按开发场景验证实施、验收与原文来源，并跨宿主重放", dir => {
+  const facts = JSON.parse(payload);
+  delete facts.standards;
+  delete facts.standard_keys;
+  facts.technologies = { planned: ["Redis"] };
+  facts.standard_layout = "scenario-based";
+  const source = {
+    title: "Redis SET",
+    url: "https://redis.io/docs/latest/commands/set/",
+    section: "Options",
+    consulted: "SET 的 EX 参数可在写入值时同时设置秒级过期时间。",
+  };
+  facts.research = { redis: [source], "tech-stack": [source] };
+  facts.project_documents = {
+    redis: {
+      kind: "authored", source: "项目选型和 Redis 文档",
+      text: "# Redis\n\n适用范围为详情缓存。\n\n## 编码约束\n\n缓存需要配置过期。\n",
+    },
+    "tech-stack": {
+      kind: "authored", source: "项目选型",
+      text: "# 技术栈\n\n## 选型结论\n\nRedis。\n\n## 目录与编码约束\n\n"
+        + "### 接入详情缓存\n\n- 实施：在存储适配器里集中设置详情缓存的过期时间。\n"
+        + "- 验收：写入后检查详情键具有正的剩余有效期。\n\n## 命令入口\n\n应用验收命令待落地。\n",
+      coverage: [{ heading: "接入详情缓存", sources: [source.url] }],
+    },
+  };
+  const generateFacts = () => generate("codex", dir, JSON.stringify(facts));
+  assert.match(generateFacts().stderr, /redis\.md.*coverage/);
+
+  const redis = facts.project_documents.redis;
+  redis.text += "\n### 写入详情键\n\n- 实施：用带 EX 的 SET 写入详情和值的有效期。\n";
+  redis.coverage = [{ heading: "写入详情键", sources: [source.url] }];
+  assert.match(generateFacts().stderr, /写入详情键.*验收/);
+  const implemented = redis.text;
+  redis.text += "\n```text\n- 验收：此行只是示例。\n```\n";
+  assert.match(generateFacts().stderr, /写入详情键.*验收/);
+  redis.text = implemented;
+  redis.text += "- 验收：写入后执行 TTL，检查返回值大于零且不超过配置的过期秒数。\n";
+  redis.coverage[0].sources = ["https://example.org/unregistered"];
+  assert.match(generateFacts().stderr, /写入详情键.*未登记/);
+  redis.coverage[0].sources = [source.url];
+  delete facts.research.redis[0].section;
+  assert.match(generateFacts().stderr, /redis\.md.*章节/);
+  facts.research.redis[0].section = "Options";
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  const output = generateFacts();
+  assert.equal(output.status, 0, output.stderr);
+  const pathFor = host => path.join(dir, "." + host, "standards", "redis.md");
+  const doc = fs.readFileSync(pathFor("codex"), "utf8");
+  assert.ok(doc.includes("[Redis SET](<" + source.url + ">)"));
+  assert.match(doc, /写入详情键.*Options/);
+  for (const host of ["codex", "claude"]) {
+    const reused = generate(host, dir, "");
+    assert.equal(reused.status, 0, reused.stderr);
+    assert.equal(fs.readFileSync(pathFor(host), "utf8"), doc);
+  }
+});
+
+withProject("按实际组件规划任意技术，并记录各模块的源码与验证入口", dir => {
+  const facts = JSON.parse(payload);
+  delete facts.standards;
+  delete facts.standard_keys;
+  facts.technologies = { adopted: ["Rust", "内部队列"], planned: ["Tauri"], undecided: ["部署平台"] };
+  facts.components = [
+    {
+      name: "导入命令", responsibility: "校验数据并将任务加入队列",
+      evidence: "tools/importer/Cargo.toml 和实际命令入口",
+      technologies: ["Rust", "内部队列"], topics: ["import-command"],
+      source_paths: ["tools/importer/"], validation: "在 tools/importer/ 运行 cargo test，待实测。",
+    },
+    {
+      name: "桌面应用", responsibility: "展示导入结果", evidence: "用户已确认桌面技术选型",
+      technologies: ["Tauri"], topics: ["desktop-workflow"],
+      source_paths: ["apps/viewer/"], validation: "启动命令与验收环境待定。",
+    },
+  ];
+  facts.project_topics = [];
+  const plan = input => spawnSync("python3", [generators.codex, "codex", dir, "--plan"], {
+    input: JSON.stringify(input), encoding: "utf8",
+  });
+  const planned = plan(facts);
+  assert.equal(planned.status, 0, planned.stderr);
+  const parsed = JSON.parse(planned.stdout);
+  assert.deepEqual(parsed.research_documents, ["desktop-workflow", "import-command", "tech-stack"]);
+  assert.deepEqual(parsed.document_components["import-command"], [facts.components[0]]);
+  assert.match(parsed.pending["tech-stack"].join("\n"), /部署平台/);
+  assert.deepEqual(JSON.parse(plan({ technologies: { adopted: ["Kotlin", "Room"] } }).stdout).research_documents,
+    ["kotlin", "room", "tech-stack"]);
+  assert.deepEqual(JSON.parse(plan({ technologies: { adopted: ["Elixir", "Broadway", "RabbitMQ"] } }).stdout).research_documents,
+    ["broadway", "elixir", "rabbitmq", "tech-stack"]);
+  const unmatched = { ...facts, components: [] };
+  assert.match(plan(unmatched).stderr, /内部队列.*components/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  const source = { title: "示例来源", url: "https://example.org/guide", consulted: "测试资料", section: "Usage" };
+  facts.standard_layout = "scenario-based";
+  facts.research = {};
+  facts.project_documents = {};
+  const scenario = "### 执行变更\n\n- 实施：在负责模块的入口接入已确认的检验步骤。\n"
+    + "- 验收：传入非法输入，核对错误反馈和目标状态。\n";
+  for (const topic of parsed.research_documents) {
+    const text = topic === "tech-stack"
+      ? "# 技术栈\n\n## 选型结论\n\n按组件选型。\n\n## 目录与编码约束\n\n"
+        + scenario + "\n## 命令入口\n\n各组件使用其实际入口。\n"
+      : "# " + topic + "\n\n适用范围为当前组件。\n\n## 编码约束\n\n" + scenario;
+    const citation = topic === "import-command"
+      ? { title: "内部队列契约", reference: "docs/protocol.md#delivery", section: "Delivery", consulted: "记录队列确认边界" }
+      : source;
+    facts.research[topic] = [citation];
+    facts.project_documents[topic] = { kind: "authored", source: "测试资料", text,
+      coverage: [{ heading: "执行变更", sources: [citation.reference || citation.url] }] };
+  }
+  const agreement = path.join(dir, "shared.json");
+  fs.writeFileSync(agreement, JSON.stringify(facts));
+  execFileSync(process.execPath, [cli, "install", "codex", dir, "--preset", "minimal"]);
+  for (const [host, guide] of [["codex", "AGENTS.md"], ["claude", "CLAUDE.md"]]) {
+    if (host === "codex") {
+      execFileSync("python3", [generators.codex, host, dir, "--agreement", agreement]);
+    } else {
+      execFileSync(process.execPath, [cli, "init", dir, "--preset", "minimal", "--reuse"]);
+    }
+    const config = JSON.parse(fs.readFileSync(path.join(dir, "." + host, "phase-config.json"), "utf8"));
+    assert.equal(config.detection.strategy, "state-file");
+    assert.equal(config.detection.state_file.path, "." + host + "/phase-state.json");
+    assert.deepEqual(config.source_patterns, ["tools/importer/", "apps/viewer/"]);
+    const handout = fs.readFileSync(path.join(dir, guide), "utf8");
+    assert.match(handout, /内部队列/);
+    assert.match(handout, /tools\/importer\/ 运行 cargo test/);
+    assert.match(handout, /desktop-workflow\.md/);
+    const importGuide = fs.readFileSync(path.join(dir, "." + host, "standards", "import-command.md"), "utf8");
+    assert.match(importGuide, /内部队列契约（docs\/protocol.md#delivery）/);
+  }
+  assert.equal(fs.existsSync(path.join(dir, "openspec")), false);
 });
 
 withProject("按技术职责直接交付 Markdown 并逐字保留团队原文", dir => {

@@ -9,6 +9,7 @@
  */
 
 const fs = require("fs");
+const runtime = require("./runtime");
 const path = require("path");
 
 // Claude Code 读 .claude/，Codex 读 .codex/；两端共存时按 hook 的宿主选择，旧项目仅有一份时仍可读取。
@@ -39,33 +40,79 @@ function loadConfig(projectDir) {
     return _configCache.get(fullPath);
   }
   try {
-    const config = JSON.parse(fs.readFileSync(fullPath, "utf-8"));
+    const config = !fs.existsSync(fullPath) && fs.existsSync(path.join(projectDir,".opsx/config.json"))
+      ? {} : JSON.parse(fs.readFileSync(fullPath, "utf-8"));
+    const common = runtime.settings(projectDir);
+    if (common.schemaVersion === 3) {
+      config.reminder_mode = common.reminder_mode || "on-change";
+      if (common.workspace_projects?.length) config.workspace_projects = common.workspace_projects;
+      if (common.source_patterns?.length) config.source_patterns = common.source_patterns;
+    }
     _configCache.set(fullPath, config);
     return config;
   } catch {
+    if (fs.existsSync(path.join(projectDir, ".opsx/config.json"))) throw new Error("请核对 OpsX 共享配置和宿主阶段配置");
     _configCache.set(fullPath, null);
     return null;
   }
 }
 
-/**
- * 读取文件末尾若干行
- */
-function readTail(filePath, maxLines = 30) {
-  try {
-    const buf = fs.readFileSync(filePath, "utf-8");
-    const lines = buf.split("\n").filter((l) => l.trim() !== "");
-    return lines.slice(-maxLines).join("\n");
-  } catch {
-    return "";
-  }
+// 旧 change 兼容独立状态行，忽略 Markdown 示例。多个标记不能推导出通过。
+function linesOf(file) {
+  let fence = "";
+  return fs.readFileSync(file, "utf8").split(/\r?\n/).filter((line) => {
+    if (fence) {
+      if (line.trim().startsWith(fence) && !line.trim().slice(fence.length).trim()) fence = "";
+      return false;
+    }
+    const start = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (start) fence = start[1];
+    return !start && !/^( {4}|\t)/.test(line);
+  });
 }
 
-/**
- * 文件末尾是否包含指定标记
- */
-function fileContains(filePath, marker) {
-  return readTail(filePath, 30).includes(marker);
+function fileContains(file, marker) {
+  const kind = /^(STATUS|RESULT): /.exec(marker);
+  if (!kind) return fs.readFileSync(file, "utf8").includes(marker);
+  const entries = linesOf(file).map(line => line.trim())
+    .filter(line => line.startsWith(kind[1] + ":"));
+  if (entries.length !== 1) return false;
+  // 早期任务把本机完成范围附在 DONE 后，仍须检查未完成的清单。
+  return entries[0] === marker ||
+    (marker === "STATUS: DONE" && /^STATUS: DONE（.*）$/.test(entries[0]));
+}
+
+function pendingTasks(dir) {
+  const file = path.join(dir, "tasks.md");
+  return !fs.existsSync(file) || linesOf(file).some(line => /^\s*[-*+]\s+\[ \]/.test(line));
+}
+
+// 新 change 以 workflow.json 为唯一状态源。文档保存实际证据，缺项时只回到对应阶段。
+function structuredState(change, changeDir) {
+  const file = path.join(changeDir, "workflow.json");
+  if (!fs.existsSync(file)) return null;
+  const result = (phase, reason, qaFailed = false) => ({ phase, reason, change, changeDir, qaFailed });
+  const evidence = name => {
+    const target = path.join(changeDir, name + ".md");
+    return fs.existsSync(target) && fs.readFileSync(target, "utf8").trim();
+  };
+  let state;
+  try { state = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch { return result(1, "workflow.json 无法解析，请核对变更状态"); }
+  if (!state || !["DRAFT", "APPROVED"].includes(state.proposal) ||
+      ![null, "PENDING_REVIEW", "IN_PROGRESS", "DONE"].includes(state.tasks) ||
+      ![null, "PASS", "FAIL", "NEEDS_USER_TEST"].includes(state.qa) ||
+      !Array.isArray(state.pending) || !state.pending.every(item => typeof item === "string")) {
+    return result(1, "workflow.json 字段不完整或取值无效");
+  }
+  if (state.proposal !== "APPROVED" || !evidence("proposal")) return result(1, "需求尚未就绪");
+  if (!state.tasks || state.tasks === "PENDING_REVIEW" || !evidence("tasks")) return result(2, "等待任务规划或评审");
+  if (state.tasks === "IN_PROGRESS") return result(3, "编码执行中");
+  if (state.qa === "FAIL") return result(4, "QA 未通过", true);
+  if (state.pending.length || pendingTasks(changeDir) || state.qa === "NEEDS_USER_TEST")
+    return result(4, "仍有未完成任务或必需验收");
+  if (state.qa !== "PASS" || !evidence("qa_report")) return result(4, "等待本轮 QA 证据");
+  return result(5, "QA 通过，按授权交付");
 }
 
 /**
@@ -131,14 +178,14 @@ function evaluateCondition(check, projectDir, changeDir) {
 /**
  * filesystem 策略检测
  */
-function detectFilesystem(config, projectDir) {
+function detectFilesystem(config, projectDir, selection) {
   const fsConfig = config.detection.filesystem;
   const changesDir = path.join(projectDir, fsConfig.state_dir);
   const archiveDirName = fsConfig.archive_dir_name || "archive";
 
   // 按会话选择 change，避免并行任务误用其他变更的 QA 结论。
   const active = listActiveChanges(changesDir, archiveDirName);
-  const selected = process.env.OPSX_CHANGE;
+  const selected = selection || process.env.OPSX_CHANGE;
   if (selected ? !active.includes(selected) : active.length > 1) {
     return {
       phase: 1, change: null, changeDir: null, qaFailed: false,
@@ -148,8 +195,14 @@ function detectFilesystem(config, projectDir) {
   const change = selected || active[0];
   const changeDir = change ? path.join(changesDir, change) : null;
 
+  const state = changeDir && structuredState(change, changeDir);
+  if (state) return state;
+
   for (const rule of fsConfig.rules) {
     if (evaluateCondition(rule, projectDir, changeDir)) {
+      if (rule.phase === 5 && changeDir && pendingTasks(changeDir)) {
+        return { phase: 4, change, changeDir, reason: "仍有未完成任务或必需验收", qaFailed: false };
+      }
       return {
         phase: rule.phase,
         change: change || null,
@@ -239,19 +292,29 @@ function detectCustom(config, projectDir) {
 /**
  * 核心检测入口
  */
-function detectPhase(projectDir) {
+function detectPhase(projectDir, session = runtime.sessionId()) {
+  try {
+    const active = runtime.active(projectDir, session);
+    if (active) return active;
+    return legacyPhase(projectDir, runtime.choose(projectDir,session)?.name);
+  } catch (error) {
+    return {phase:1,status:"BLOCKED",reason:error.message,qaFailed:false};
+  }
+}
+
+function legacyPhase(projectDir, selection) {
   const config = loadConfig(projectDir);
 
   // 无配置文件时，尝试旧版 openspec/changes/ 兼容
   if (!config || !config.detection) {
-    return detectLegacy(projectDir);
+    return detectLegacy(projectDir, selection);
   }
 
   const strategy = config.detection.strategy || "state-file";
 
   switch (strategy) {
     case "filesystem":
-      return detectFilesystem(config, projectDir);
+      return detectFilesystem(config, projectDir, selection);
     case "state-file":
       return detectStateFile(config, projectDir);
     case "custom":
@@ -270,13 +333,20 @@ function detectPhase(projectDir) {
 /**
  * 旧版兼容：无 phase-config.json 时尝试直接读取 openspec/changes/
  */
-function detectLegacy(projectDir) {
+function detectLegacy(projectDir, selection) {
   const changesDir = path.join(projectDir, "openspec/changes");
-  const change = listActiveChanges(changesDir, "archive")[0];
+  const active = listActiveChanges(changesDir, "archive");
+  const selected = selection || process.env.OPSX_CHANGE;
+  if (selected ? !active.includes(selected) : active.length > 1) {
+    return { phase: 1, change: null, changeDir: null, qaFailed: false, reason: "请指定 OPSX_CHANGE" };
+  }
+  const change = selected || active[0];
   if (!change) {
     return { phase: 1, change: null, changeDir: null, reason: "无活跃change(legacy)", qaFailed: false };
   }
   const changeDir = path.join(changesDir, change);
+  const state = structuredState(change, changeDir);
+  if (state) return state;
   const proposalPath = path.join(changeDir, "proposal.md");
   if (!fs.existsSync(proposalPath) || !fileContains(proposalPath, "STATUS: APPROVED")) {
     return { phase: 1, change, changeDir, reason: "proposal 未批准(legacy)", qaFailed: false };
@@ -296,7 +366,7 @@ function detectLegacy(projectDir) {
     if (!fs.existsSync(qaPath)) {
       return { phase: 4, change, changeDir, reason: "质量门禁(legacy)", qaFailed: false };
     }
-    if (fileContains(qaPath, "RESULT: PASS")) {
+    if (!pendingTasks(changeDir) && fileContains(qaPath, "RESULT: PASS")) {
       return { phase: 5, change, changeDir, reason: "QA通过(legacy)", qaFailed: false };
     }
     return { phase: 4, change, changeDir, reason: "QA未通过(legacy)", qaFailed: true };

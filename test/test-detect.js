@@ -270,6 +270,45 @@ test("state-file: phase=-1 应 fallback 到阶段1", () => {
   assert.equal(result.phase, 1, "负数 phase 应该 fallback 到阶段1");
 });
 
+const full = require("../templates/presets/full.json");
+function sample(name, tasks, report, extra = {}) {
+  return createFixture(name, {
+    ".claude/phase-config.json": JSON.stringify(full),
+    "openspec/changes/a/proposal.md": "STATUS: APPROVED",
+    "openspec/changes/a/tasks.md": tasks,
+    "openspec/changes/a/qa_report.md": report, ...extra,
+  });
+}
+
+test("长文档的头部状态有效，示例和正文不参与判断", () => {
+  const tasks = "STATUS: IN_PROGRESS\n" + "内容\n".repeat(50) + "```md\nSTATUS: DONE\n```";
+  assert.equal(detectPhase(sample("long", tasks, "RESULT: PASS")).phase, 3);
+});
+test("本机 PASS 仍有必验任务时不得归档", () => {
+  const tasks = "STATUS: DONE（本机完成）\n- [ ] 真机验收";
+  assert.equal(detectPhase(sample("pending-device", tasks, "RESULT: PASS")).phase, 4);
+});
+test("仅独立且唯一的结果有效，说明文字、错误前缀与矛盾状态不能放行", () => {
+  for (const text of ["旧结论 RESULT: PASS", "RESULT: PASS_EXTRA", "RESULT: FAIL\nRESULT: PASS", "```\nRESULT: PASS\n```"]) {
+    assert.equal(detectPhase(sample("conflict", "STATUS: DONE", text)).phase, 4);
+  }
+});
+test("结构化状态按 change 隔离，缺失证据或格式错误不得放行", () => {
+  const dir = sample("json-state", "- [x] 完成", "验收通过");
+  const file = path.join(dir, "openspec/changes/a/workflow.json");
+  const state = { proposal: "APPROVED", tasks: "DONE", qa: "PASS", pending: ["GPU"] };
+  fs.writeFileSync(file, JSON.stringify(state));
+  assert.equal(detectPhase(dir).phase, 4);
+  state.pending = [];
+  fs.writeFileSync(file, JSON.stringify(state));
+  assert.equal(detectPhase(dir).phase, 5);
+  fs.writeFileSync(file, "{");
+  assert.equal(detectPhase(dir).phase, 1);
+  fs.writeFileSync(file, JSON.stringify(state));
+  fs.writeFileSync(path.join(dir, "openspec/changes/a/qa_report.md"), "");
+  assert.equal(detectPhase(dir).phase, 4);
+});
+
 cleanAllFixtures();
 
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 # 门禁脚本随技能进入项目；hooks.json 模板里的命令指向项目内的这份副本。
-HOOK_SCRIPTS = ("hook-event.js", "phase-detector.js", "phase-guard.js", "phase-reminder.js", "startup-check.js")
+HOOK_SCRIPTS = ("hook-event.js", "phase-detector.js", "phase-guard.js", "phase-reminder.js", "startup-check.js", "observe.js", "cli.js", "runtime.js", "project.js")
 
 
 def write_new(source, destination):
@@ -22,7 +22,10 @@ def write_new(source, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="目标项目的现有根目录")
-    project = parser.parse_args().project.resolve()
+    parser.add_argument("--preset", choices=("minimal", "full"), default="full",
+                        help="按 state-file 或 OpenSpec 跟踪阶段")
+    args = parser.parse_args()
+    project = args.project.resolve()
     if not project.is_dir():
         parser.error(f"项目目录不存在：{project}")
 
@@ -34,6 +37,13 @@ def main():
     standards = project / ".codex/standards"
     standards.mkdir(parents=True, exist_ok=True)
     config_dir = project / ".codex"
+    common = project / ".opsx"
+    common.mkdir(exist_ok=True)
+    if not (common / "config.json").exists():
+        (common / "config.json").write_text(json.dumps({"schemaVersion": 3, "reminder_mode": "on-change",
+            "workspace_projects": []}, indent=2) + "\n", encoding="utf8")
+    if not (common / ".gitignore").exists():
+        (common / ".gitignore").write_text("/local/\n", encoding="utf8")
     legacy = project / ".agents/standards"
     # 优先继承旧版项目规范。冲突时保留双方文件，由项目维护者合并。
     for source in sorted(legacy.glob("*.md")):
@@ -56,7 +66,7 @@ def main():
             output.write(("\n" if existing else "") + seed)
     print(f"基础配置已安装，请根据项目资料生成手册：{target}")
     config = config_dir / "phase-config.json"
-    preset = references / "presets/full.json"
+    preset = references / "presets" / (args.preset + ".json")
     shared = project / ".claude/phase-config.json"
     if not config.exists() and legacy.is_dir() and shared.exists():
         # 旧版两端共用配置，迁移时继承实际门禁和检测策略。
@@ -69,7 +79,7 @@ def main():
                 write_new(old_state, config_dir / "phase-state.json")
         config.write_text(json.dumps(inherited, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if config.exists() and hashlib.sha256(config.read_bytes()).hexdigest() == "9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a":
-        config.write_bytes(preset.read_bytes())
+        config.write_bytes((references / "presets/full.json").read_bytes())
     else:
         write_new(preset, config)
 

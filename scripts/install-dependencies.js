@@ -15,7 +15,7 @@
  *   1. 安装后验证用同步重检，不走子进程环境继承
  *   2. openspec init 不在此脚本执行（它会覆盖 .claude/ 目录），
  *      改由 agent 在生成完所有项目文件之后再执行
- *   3. GStack 通过 git clone 自动安装
+ *   3. 工程技能只报告可用性，不自动安装
  */
 
 const { execSync } = require("child_process");
@@ -167,11 +167,7 @@ const DEPENDENCIES = [
     check_type: "dir_exists",
     check_path: "~/.claude/skills/gstack",
     required: false,
-    install_commands: [
-      "mkdir -p ~/.claude/skills",
-      "git clone https://github.com/nicholasgriffintn/ai-assistants.git ~/.claude/skills/gstack",
-    ],
-    install_timeout: 120000,
+    install_commands: [],
     description: "AI 工程工作流 Skill 集合",
   },
   {

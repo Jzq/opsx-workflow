@@ -215,6 +215,17 @@ test("QA 通过时 git commit 应被允许", () => {
   assert.equal(result.exitCode, 0, "QA通过时git commit应该被允许");
 });
 
+test("工作区补丁按每个目标仓库的配置检查，不能沿用父目录的小修阶段", () => {
+  const dir = createFixture("workspace-guard", {
+    ".claude/phase-config.json": makeConfig({ workspace_projects: ["child"] }),
+    ".claude/phase-state.json": '{"phase":3}',
+    "child/.claude/phase-config.json": makeConfig({ source_patterns: ["src/"] }),
+    "child/.claude/phase-state.json": '{"phase":1}',
+  });
+  const result = runGuard(dir, "apply_patch", { command: "*** Update File: README.md\n*** Update File: child/src/a.js" });
+  assert.equal(JSON.parse(result.output).hookSpecificOutput?.permissionDecision, "deny");
+});
+
 cleanAllFixtures();
 
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);

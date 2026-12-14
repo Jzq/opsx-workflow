@@ -16,7 +16,7 @@ const fs = require("fs");
 const projectDir = path.resolve(process.argv[2] || ".");
 
 // 优先使用插件自带的 phase-detector
-const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
+const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, "..");
 let detectorPath;
 
 if (pluginRoot) {

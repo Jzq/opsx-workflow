@@ -2,7 +2,9 @@
 
 [English](README.md)
 
-同一套五阶段开发流程，以一个插件（`dev-flow`）同时支持 Claude Code 和 Codex，也可以把技能单独装进项目。
+OpsX 3.0 支持 Claude Code 和 Codex，可安装 dev-flow 插件或项目技能。咨询直接回答，常规开发简述方案并验证，重大变更保留五阶段。外部技能按需使用。
+
+[分级流程、验证命令、迁移和回退](docs/opsx-3.md) · 旧项目先用 `node bin/opsx-workflow upgrade --project /path/to/project --dry-run` 查看差异。
 
 ## 安装技能并初始化项目
 
@@ -13,7 +15,7 @@ node bin/opsx-workflow install codex /path/to/project
 node bin/opsx-workflow install claude /path/to/project
 ```
 
-两端的项目技能都叫 `opsx-workflow`。在 Codex 中使用 `$opsx-workflow`，在 Claude Code 中使用 `/opsx-workflow`。安装后调用技能并说“初始化项目”：新项目先确认技术栈，再生成技术栈规范和项目手册；已有项目直接从代码识别。Claude Code 项目不用 OpenSpec 时，在命令末尾加 `--preset minimal`。
+两端的项目技能都叫 `opsx-workflow`。在 Codex 中使用 `$opsx-workflow`，在 Claude Code 中使用 `/opsx-workflow`。安装后调用技能并说“初始化项目”。新项目按已确认的选型和用途规划，已有项目从代码入口、依赖、CI 和测试确定技术与验证方式。项目不用 OpenSpec 时，在安装命令末尾加 `--preset minimal`，通过状态文件记录阶段。
 
 规范沿用 2.1.0 的框架级 Markdown 写法。团队已有文档按原文采用；缺失的专题结合项目和实际查阅的资料逐份编写。约定文件保存选型、待定项与来源，生成器以 `--standards-dir` 导入 Markdown。
 
@@ -22,9 +24,9 @@ node bin/opsx-workflow install claude /path/to/project
 
 再次安装会补齐缺失文件，升级已知旧版本原样分发的技能文件，保留项目定制。完成技能初始化后，根手册包含项目概述、编码原则、规范索引、产出可理解性、流程分级、完整五阶段、架构约束、项目信息和 Health Stack。
 
-初始化时，Skill 根据新项目选型或已有仓库的代码和测试确定工作流程。用生成器的 `--plan` 查看规范清单；完整的团队规范原文采用，零散规定按适用范围保留，缺少的正文由 AI 结合项目用途、框架实践和必要的官方资料编写。自写规范按专题说明代码与配置如何编写、适用范围和例外。五阶段及构建、测试和项目验收入口写入根手册。
+技能按组件职责归纳专项，能处理 CLI、库、移动端、数据任务或多模块仓库中的技术组合。组件可以关联多项技术，也能为私有技术指定专题。用生成器的 `--plan` 查看组件和专题的对应关系。五阶段、源码范围及各组件的验证入口写入项目手册。技能联网查阅自写专项的原文，并为开发场景编写实施和验收。已有团队规范按原文或实际适用范围采用。
 
-首次生成时，入口把已确认选型、适用强制条款和待确认事项保存为宿主目录中的 `project-agreement.json`。同一项目的其他入口用生成器的 `--reuse` 读取这份文件；不同空项目可按相同选型独立生成相同的专项文件及内置强制条款。需要连团队原文和项目描述也一并复用时，用 `--agreement <文件>`。项目决定变化后先更新约定，再分别生成所用宿主的规范。
+首次生成时，入口把已确认选型、适用强制条款和待确认事项保存为共享文件 `.opsx/project-agreement.json`。同一项目的其他入口用生成器的 `--reuse` 读取这份文件；不同空项目可按相同选型独立生成相同的专项文件及内置强制条款。需要连团队原文和项目描述也一并复用时，用 `--agreement <文件>`。项目决定变化后先更新约定，再分别生成所用宿主的规范。
 
 ## 插件安装
 
@@ -120,7 +122,7 @@ opsx-workflow/
 ├── .agents/skills/opsx-workflow/ # Codex 技能（scripts、references、codex-hooks.json）
 ├── scripts/                      # Hook 脚本 + 工具脚本
 ├── templates/                    # 配置模板 + 预设
-│   ├── presets/full.json         # 完整版预设（OpenSpec + GStack + Superpowers）
+│   ├── presets/full.json         # 完整版预设（OpenSpec，专项技能可选）
 │   └── presets/minimal.json      # 最小化预设（state-file，零依赖）
 └── bin/opsx-workflow             # CLI（可选）
 ```

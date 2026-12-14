@@ -14,7 +14,7 @@ function projectRoot(event) {
   // Codex 只给事件目录，可能是命令的工作目录或子目录：向上找到带阶段配置的项目根。
   for (const start of new Set([fallback, process.cwd()])) {
     for (let dir = path.resolve(start); ; dir = path.dirname(dir)) {
-      if (CONFIG_PATHS.some((file) => fs.existsSync(path.join(dir, file)))) return dir;
+      if (fs.existsSync(path.join(dir, ".opsx/config.json")) || CONFIG_PATHS.some((file) => fs.existsSync(path.join(dir, file)))) return dir;
       if (path.dirname(dir) === dir) break;
     }
   }

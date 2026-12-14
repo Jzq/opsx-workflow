@@ -76,7 +76,7 @@ function main() {
   }
 
   // 阶段检测
-  const phaseInfo = detectPhase(projectDir);
+  const phaseInfo = detectPhase(projectDir, require("./runtime").sessionId(event));
   const phases = (config && config.pipeline && config.pipeline.phases) || {};
   const phaseConf = phases[String(phaseInfo.phase)] || {};
   const phaseName = phaseConf.name ? `${phaseInfo.phase}·${phaseConf.name}` : String(phaseInfo.phase);

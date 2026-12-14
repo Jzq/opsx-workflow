@@ -136,6 +136,26 @@ test("未配置 reminder 的阶段不应输出理解优先提醒", () => {
   assert.ok(!result.additionalContext.includes("理解优先"), "没有 reminder 字段时不应输出理解优先");
 });
 
+test("其他阶段的限制不反推为本阶段授权", () => {
+  const dir = createFixture("no-grant", makeStateConfig(1, {
+    guard: { rules: [{ phases: [4], tools: ["Bash"], command_pattern: "^git commit" }] },
+  }));
+  assert.ok(!runReminder(dir).additionalContext.includes("允许的操作"));
+});
+
+test("同一会话只在阶段变化时重复提示", () => {
+  const dir = createFixture("once", makeStateConfig(1, { reminder_mode: "on-change" }));
+  const read = session_id => JSON.parse(execSync('node "' + path.join(SCRIPTS_DIR, "phase-reminder.js") + '"', {
+    input: JSON.stringify({ session_id, cwd: dir }),
+    env: { ...process.env, HOME: dir, CLAUDE_PROJECT_DIR: dir },
+  })).hookSpecificOutput;
+  assert.ok(read("a"));
+  assert.ok(!read("a"));
+  assert.ok(read("b"));
+  fs.writeFileSync(path.join(dir, ".claude/phase-state.json"), '{"phase":3}');
+  assert.ok(read("a").additionalContext.includes("阶段3"));
+});
+
 cleanAllFixtures();
 
 console.log(`\n=== 结果: ${passed} passed, ${failed} failed ===\n`);

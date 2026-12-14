@@ -1,7 +1,7 @@
 """从项目事实派生文档；宿主只负责读取项目和渲染链接。"""
 import re
 
-from project_standards import section_key, sections
+from project_standards import has_content, section_key, sections
 
 # 每项包含稳定编号、文档归属、适用技术、规则和验证方式。多项条件必须同时满足。
 RULES = [
@@ -56,6 +56,42 @@ BUILTIN = {"ddd", "errors", "ai-output-understandability"}
 STANDALONE_HEADINGS = {"依据", "适用的内置条款"}
 
 
+def read_components(components, active):
+    """从项目提供的模块事实生成专题归属，技术名称不受内置规则表限制。"""
+    if not isinstance(components, list):
+        raise ValueError("components 应为项目组件列表")
+    component_names = set()
+    topics_by_tech = {}
+    for component in components:
+        if not isinstance(component, dict) or any(
+                not isinstance(component.get(field), str) or not component[field].strip()
+                or len(component[field].splitlines()) != 1
+                for field in ("name", "responsibility", "evidence", "validation")):
+            raise ValueError("components 每项需要 name、responsibility、evidence 和 validation")
+        name = component["name"].strip()
+        if name in component_names:
+            raise ValueError(f"组件名称重复：{name}")
+        component_names.add(name)
+        technologies = names(component.get("technologies", []), f"{name} 的 technologies")
+        unknown = technologies - active
+        if unknown:
+            raise ValueError(f"{name} 引用了未采用或未确认的技术：{'、'.join(sorted(unknown))}")
+        topics = component.get("topics")
+        if not isinstance(topics, list) or not topics or any(
+                not isinstance(topic, str) or topic == "workflow"
+                or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", topic) for topic in topics):
+            raise ValueError(f"{name} 的 topics 需要至少一个可用的专项文件名")
+        paths = component.get("source_paths", [])
+        if not isinstance(paths, list) or any(
+                not isinstance(path, str) or not path.strip() or len(path.splitlines()) != 1
+                or "\\" in path or path.startswith("/") or ":" in path
+                or any(part in (".", "..", "") for part in path.rstrip("/").split("/")) for path in paths):
+            raise ValueError(f"{name} 的 source_paths 应为项目内的相对源码路径")
+        for tech in technologies:
+            topics_by_tech.setdefault(tech, set()).update(topics)
+    return topics_by_tech
+
+
 def authored_rules(key, body, flexible=False):
     # 构建依据写在约定的 source，强制条款写到开发正文，避免重复的独立章节。
     for title, _ in sections(body, level=None):
@@ -75,29 +111,79 @@ def authored_rules(key, body, flexible=False):
 
 
 
-def has_research_location(item):
-    url = item.get("url")
-    reference = item.get("reference")
-    if url is not None:
-        return isinstance(url, str) and re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", url)
-    return isinstance(reference, str) and reference.strip() and len(reference.splitlines()) == 1
+def valid_research_source(source, allow_internal):
+    if not isinstance(source, dict) or any(
+            not isinstance(source.get(field), str) or not source[field].strip()
+            for field in ("title", "consulted")):
+        return False
+    if allow_internal and "reference" in source:
+        reference = source["reference"]
+        return ("url" not in source and isinstance(reference, str) and bool(reference.strip())
+                and len(reference.splitlines()) == 1)
+    url = source.get("url")
+    return isinstance(url, str) and bool(re.fullmatch(r"https?://[^/\s<>]+(?:/[^\s<>]*)?", url))
 
 
-def validate_research(research, selected, required):
+def validate_research(research, selected, required, allow_internal=False):
     if not isinstance(research, dict) or set(research) - selected:
         raise ValueError("research 应按规范名登记实际查阅的资料")
     for key, sources in research.items():
         if not isinstance(sources, list) or not sources or any(
-                not isinstance(item, dict) or not has_research_location(item)
-                or any(not isinstance(item.get(field), str) or not item[field].strip()
-                       for field in ("title", "consulted")) for item in sources):
-            raise ValueError(f"{key}.md 的查阅记录需要页面链接 url 或仓库定位 reference，以及标题 title 和实际查阅内容 consulted")
+                not valid_research_source(item, allow_internal) for item in sources):
+            locator = "页面链接 url 或内部出处 reference" if allow_internal else "页面链接 url"
+            raise ValueError(f"{key}.md 的查阅记录需要{locator}、标题 title 和实际查阅内容 consulted")
     missing = sorted(required - set(research))
     if missing:
         raise ValueError("请先实际查阅并登记以下自写规范的资料：" + "、".join(missing))
 
 
-def project_documents(data, docs, pending, baselines, plan, legacy):
+def source_links(key, rules, coverage, sources):
+    """核对开发场景的实施、验收和引用，再按场景生成原文索引。"""
+    if not isinstance(coverage, list) or not coverage:
+        raise ValueError(f"{key}.md 请用 coverage 登记开发场景及其来源")
+    source_by_locator = {}
+    for source in sources:
+        section = source.get("section")
+        if not isinstance(section, str) or not has_content(section) or len(section.splitlines()) != 1:
+            raise ValueError(f"{key}.md 请为查阅资料填写原文章节 section")
+        locator = source.get("url", source.get("reference"))
+        if locator in source_by_locator:
+            raise ValueError(f"{key}.md 同一来源请合并登记，或使用不同的章节定位")
+        source_by_locator[locator] = source
+
+    rule_sections = sections(rules, level=None, include_code=False)
+    links = []
+    headings = set()
+    used_sources = set()
+    for scene in coverage:
+        heading = scene.get("heading") if isinstance(scene, dict) else None
+        if not isinstance(heading, str) or not heading.strip() or heading in headings:
+            raise ValueError(f"{key}.md coverage 需要唯一的场景标题 heading")
+        headings.add(heading)
+        matches = [body for title, body in rule_sections if title == heading]
+        if len(matches) != 1:
+            raise ValueError(f"{key}.md 的场景“{heading}”需要对应编码约束内的唯一小节")
+        for label in ("实施", "验收"):
+            step = re.search(rf"(?m)^- {label}：[ \t]*(.*)$", matches[0])
+            if not step or not has_content(step[1]):
+                raise ValueError(f"{key}.md 的场景“{heading}”缺少实质性的{label}步骤")
+        locators = scene.get("sources")
+        if not isinstance(locators, list) or not locators or any(not isinstance(value, str) for value in locators):
+            raise ValueError(f"{key}.md 的场景“{heading}”需要列出 sources")
+        for locator in dict.fromkeys(locators):
+            if locator not in source_by_locator:
+                raise ValueError(f"{key}.md 的场景“{heading}”引用了未登记的资料：{locator}")
+            used_sources.add(locator)
+            source = source_by_locator[locator]
+            title = source["title"].replace("[", "\\[").replace("]", "\\]")
+            reference = f"[{title}](<{locator}>)" if "url" in source else f"{title}（{locator}）"
+            links.append(f"- {heading} · {source['section']}。{source['consulted']} {reference}")
+    if set(source_by_locator) - used_sources:
+        raise ValueError(f"{key}.md 有未对应开发场景的资料，请补充对应关系")
+    return "\n\n## 查阅来源\n\n" + "\n".join(links) + "\n"
+
+
+def project_documents(data, docs, pending, baselines, plan, legacy, topics_by_tech):
     """脚本分配文件并核对来源。技术正文由技能针对目标项目撰写。"""
     entries = data.get("project_documents", {})
     if not isinstance(entries, dict) or any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key)
@@ -112,7 +198,8 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
                      if isinstance(entry, dict) and entry.get("kind") == "provided"}
     layout = data.get("standard_layout")
     flexible = layout == "markdown"
-    researched = layout in ("markdown", "researched") or not legacy
+    researched = layout in ("markdown", "researched", "scenario-based") or not legacy
+    scenario_based = layout == "scenario-based"
     if not researched:
         docs.update(entries)
     else:
@@ -134,13 +221,23 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
             raise ValueError("team_rules 每项需要 topic、text 和 source")
         topic = technology(item["topic"])
         owner = next((owner for _, owner, conditions, _, _ in RULES
-                      if conditions == (topic,) and owner in docs), topic if topic in docs else "tech-stack")
+                      if conditions == (topic,) and owner in docs), None)
+        if owner is None and topic not in docs:
+            mapped = topics_by_tech.get(topic, set())
+            if len(mapped) > 1:
+                raise ValueError(f"{topic} 涉及多个专项，请为团队条款指定目标专题")
+            owner = next(iter(mapped), None)
+        owner = owner or (topic if topic in docs else "tech-stack")
         by_doc.setdefault(owner, []).append(item)
     research_docs = docs - provided_docs - (BUILTIN - set(entries))
     if plan:
+        components = data.get("components", [])
         return {"documents": sorted(docs), "builtins": sorted(BUILTIN & docs), "team_rules": by_doc,
                 "pending": pending, "always_read": sorted(required), "built_in_rules": baselines,
-                "research_documents": sorted(research_docs)}
+                "research_documents": sorted(research_docs),
+                "document_components": {key: [item for item in components
+                                             if key == "tech-stack" or key in item["topics"]]
+                                        for key in sorted(docs)}}
     specs, originals, reading_triggers = {}, {}, {}
     # 重放旧约定仍可使用旧正文。明确重写或首次生成时校验新的编写规则。
     integrated = researched or layout == "integrated"
@@ -182,7 +279,13 @@ def project_documents(data, docs, pending, baselines, plan, legacy):
                 bullets = [f"- [{code}] {rule}" for code, rule in missing.items()]
                 body = body.rstrip() + "\n\n## 适用的内置条款\n\n" + "\n".join(bullets) + "\n"
         specs[key] = body
-    validate_research(data.get("research", {}), docs, research_docs if researched else set())
+    validate_research(data.get("research", {}), docs, research_docs if researched else set(), scenario_based or flexible)
+    if scenario_based:
+        for key in sorted(research_docs):
+            if any(title == "查阅来源" for title, _ in sections(specs[key])):
+                raise ValueError(f"{key}.md 的查阅来源由 research 和 coverage 生成")
+            specs[key] = specs[key].rstrip() + source_links(
+                key, authored_rules(key, specs[key]), entries[key].get("coverage"), data["research"][key])
     return dict(data, standard_keys=sorted(docs), standards=specs, originals=originals,
                 pending=pending, always_read=sorted(required), reading_triggers=reading_triggers)
 
@@ -202,8 +305,10 @@ def derive(data, plan=False, legacy=False):
     if adopted & planned or undecided & (adopted | planned):
         raise ValueError("同一项技术的采用状态冲突，请核对项目证据")
     active = adopted | planned
-    if not active and not undecided:
-        raise ValueError("缺少技术选型事实")
+    components = data.get("components", [])
+    topics_by_tech = read_components(components, active)
+    if not active and not undecided and not components:
+        raise ValueError("缺少技术选型或项目组件事实")
     features = set(active)
     if features & {"vue", "react", "angular", "svelte"}:
         features.add("ui")
@@ -215,22 +320,29 @@ def derive(data, plan=False, legacy=False):
             baselines.setdefault(owner, {})[code] = rule
             clauses.setdefault(owner, []).append(f"- [{code}] {rule}")
             checks.setdefault(owner, []).append("- " + check)
-    tailored = plan or "project_documents" in data or not legacy
+    tailored = plan or "project_documents" in data or "components" in data or not legacy
     if tailored:
-        # 已归到同一专题的工具沿用该专题，其他技术按名称独立路由。
+        for component in components:
+            docs.update(component["topics"])
+        # 项目可以按职责合并专题；适用的内置规范仍由规则确定。
         grouped = {tech for _, _, conditions, _, _ in RULES for tech in conditions}
         grouped.update({"python", "javascript", "typescript", "openspec", "openspec-full"})
-        for tech in active - grouped:
+        generated = {}
+        for tech in sorted(active - grouped - topics_by_tech.keys()):
             slug = re.sub(r"[^a-z0-9]+", "-", tech).strip("-")
+            if (not slug or slug == "workflow" or slug in generated or slug in docs and slug != tech
+                    or slug == "tech-stack" or slug in BUILTIN - {"ddd", "errors"}):
+                raise ValueError(f"技术“{tech}”没有可用的独立专题名，请通过 components 指定专题")
             if slug:
                 docs.add(slug)
+                generated[slug] = tech
     pending = {}
     for value in sorted(names(data.get("open_decisions", []), "open_decisions") | undecided):
         message, owners = DECISIONS.get(value, (value + " 待确认。", ("tech-stack",)))
         for owner in sorted(docs.intersection(owners)):
             pending.setdefault(owner, []).append(message)
     if tailored:
-        return project_documents(data, docs, pending, baselines, plan, legacy)
+        return project_documents(data, docs, pending, baselines, plan, legacy, topics_by_tech)
     summary = [f"- {label}：{'、'.join(sorted(items))}" for label, items in
                (("已采用", adopted), ("计划采用", planned)) if items]
     # 未收录的技术可被识别和追溯，但不能据此发明强制规范。

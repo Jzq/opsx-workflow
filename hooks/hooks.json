@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Skill|Edit|Write|Bash|apply_patch",
+        "matcher": "Skill|Edit|Write|MultiEdit|Bash|apply_patch",
         "hooks": [
           {
             "type": "command",
@@ -27,6 +27,27 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/startup-check.js\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/observe.js\""
+          }
+        ],
+        "matcher": "Edit|Write|MultiEdit|Bash|apply_patch"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/observe.js\""
           }
         ]
       }

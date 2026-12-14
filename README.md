@@ -2,7 +2,9 @@
 
 [中文文档](README-zh.md)
 
-A five-phase development workflow for Claude Code and Codex, shipped as one plugin (`dev-flow`) or as a skill installed into a project.
+OpsX 3.0 runs in Claude Code and Codex as the dev-flow plugin or a project skill. Answer simple questions directly, plan and test routine changes, and use the full five phases for high-risk work. External skill packs are optional.
+
+Preview a 2.x migration with `node bin/opsx-workflow upgrade --project /path/to/project --dry-run`. Run without `--dry-run` to migrate. Use `upgrade --rollback` on the same project to remove unchanged migration files. See the [CLI and migration guide in Chinese](docs/opsx-3.md).
 
 ## Install the skill and initialize a project
 
@@ -22,7 +24,7 @@ Running it again fills missing files and refreshes unmodified bundled skill file
 
 For a new project the skill takes the selected stack; for an existing project it inspects code, tests and team documents. Use the renderer with `--plan` to list applicable topics. Supply complete team documents verbatim and preserve binding excerpts. The AI writes missing guidance from project evidence, framework practices and official documentation where needed. Technical standards describe how to write code and configuration in their scope. The root handbook holds the five phases, verification commands, and project acceptance steps.
 
-The first renderer saves the agreed stack, applicable rules, and open decisions in its host directory as `project-agreement.json`. Other entry points in the same project use `--reuse`. Independent empty projects with the same technology facts get the same document split and built-in rules. Use `--agreement <file>` to share the project description and explicit team decisions as well. When a project decision changes, update the agreement and render each host again.
+The first renderer saves the agreed stack, applicable rules, and open decisions in `.opsx/project-agreement.json`. Other entry points in the same project use `--reuse`. Independent empty projects with the same technology facts get the same document split and built-in rules. Use `--agreement <file>` to share the project description and explicit team decisions as well. When a project decision changes, update the agreement and render each host again.
 
 ## Plugin installation
 
@@ -116,7 +118,7 @@ opsx-workflow/
 ├── .agents/skills/opsx-workflow/ # Codex skill (scripts, references, codex-hooks.json)
 ├── scripts/                      # Hook scripts + utilities
 ├── templates/                    # Config templates + presets
-│   ├── presets/full.json         # Full preset (OpenSpec + GStack + Superpowers)
+│   ├── presets/full.json         # Full preset (OpenSpec, optional skill packs)
 │   └── presets/minimal.json      # Minimal preset (state-file, zero dependencies)
 └── bin/opsx-workflow             # CLI (optional)
 ```

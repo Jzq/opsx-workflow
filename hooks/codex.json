@@ -30,6 +30,27 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OPSX_HOST=codex node \"${CLAUDE_PLUGIN_ROOT}/scripts/observe.js\""
+          }
+        ],
+        "matcher": "Bash|apply_patch"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OPSX_HOST=codex node \"${CLAUDE_PLUGIN_ROOT}/scripts/observe.js\""
+          }
+        ]
+      }
     ]
   }
 }

@@ -2,7 +2,7 @@
 import re
 
 
-def sections(text, level=2):
+def sections(text, level=2, include_code=True):
     """按代码围栏外的标题划分。默认按二级标题合并现有文档。"""
     parts = [("", [])]
     fence = ""
@@ -15,6 +15,10 @@ def sections(text, level=2):
                 fence = marker
             elif marker.startswith(fence) and line.strip() == marker:
                 fence = ""
+            if not include_code:
+                continue
+        if fence and not include_code:
+            continue
         if not fence and (title := heading.match(line)):
             parts.append((line[title.end():].strip(), []))
         parts[-1][1].append(line)

@@ -44,11 +44,15 @@ def write_json(path, value):
 
 
 def read_agreement(root, folder, supplied):
+    # 共享约定只在 3.0 项目启用。2.x 原件作为迁移输入保留。
+    shared = root / ".opsx/project-agreement.json"
     candidates = [root / host / "project-agreement.json" for host in (".claude", ".codex")]
-    existing = [path for path in candidates if path.exists()]
+    existing = [shared] if shared.exists() else [path for path in candidates if path.exists()]
     if len(existing) > 1:
         raise ValueError("发现两份项目约定，请先合并并保留一个 project-agreement.json")
     path = existing[0] if existing else root / folder / "project-agreement.json"
+    if not existing and (root / ".opsx/config.json").exists():
+        path = shared
     if path.exists():
         saved = json.loads(path.read_text(encoding="utf-8"))
         original_input = {k: v for k, v in saved.items() if k != "inherited_standards"} if isinstance(saved, dict) else saved

@@ -1,0 +1,134 @@
+{
+  ".agents/skills/opsx-workflow/SKILL.md": [
+    "0b894bc624be597ebcb6da8ac39e393bf7c3e6336e9150c59a4622a0e1df5e7a",
+    "0d1e2c64a36caee56c5fe5ed8df6ac57ba0b4c12e98bced6ea917e99f1c517aa",
+    "6b26846642db7bc1ab97068003a116456f874060a1f2824aaf2ea981feccea70",
+    "75d9a0c8fc0beac6a6abeaff2c1ae634ecda6794a4d621f6e32771061f833495",
+    "80a65a7fa34c3cf559dc19bb4314d9d3e37e50310b3d1bed001f7b8d72dadd49",
+    "93f550bb3d49eaf32b2e301ce1f280299f360b2771de5721fc4b89567e5d3860",
+    "bbf68edb33a352ce6e5839a1af850c97d52acd29825ba7bbd50d78cab5c85ffa",
+    "f10549f3269aae5e863b9f92f182efad193e305420721ff62a756c9961f36299",
+    "f8bf30f80bc329da935ef5c538f51e2395c5c0af0c983757f039361e8c5c0b5a"
+  ],
+  ".agents/skills/opsx-workflow/codex-hooks.json": [
+    "28417282b50c1a103b5e70b53de629aa37a01aea7c468d7326e363e179f5a1c9"
+  ],
+  ".agents/skills/opsx-workflow/references/authoring-standards.md": [
+    "675e81f7e6471d8dbaded399897937c3781b1d713c46dc76c35988d38a456f42",
+    "9965b2b9650c534cd37479dc3a6db00c49d9afc3da44b8fb531a9785f241dde4",
+    "ad4fbbc5b3f4fef756012dc9735cc415b01bdfc47de017e98c16c39ee7b58798",
+    "e5a0bf5cdb9a4d515c9ff86aa55e48a1f09643a4488221619c881f8091eca9f7"
+  ],
+  ".agents/skills/opsx-workflow/references/goals.md": [
+    "d975db612e5c92472a5b0e5f1e0ffe562bbf1063e12531cc5af61fe19353a18d"
+  ],
+  ".agents/skills/opsx-workflow/references/presets/full.json": [
+    "892ff1161886df5b84d606bfba2cac574438e73bd675cb2ff6407d091800f8b7",
+    "9d1da8cc3ae31180a5cd1d7e8a902ccfca20bf18dd6017c594d63275e9d3db4a"
+  ],
+  ".agents/skills/opsx-workflow/references/presets/minimal.json": [
+    "e8bbd6e6d40692d0b7bf45dc534c98a7a058ac169588b32fb0814dc0685bfd29"
+  ],
+  ".agents/skills/opsx-workflow/references/standards/ai-output-understandability.md": [
+    "404c6e3b8464eb23d4cddf5ce93519320cafd3d72fa42b072d05fde91877dbf0"
+  ],
+  ".agents/skills/opsx-workflow/references/standards/ddd.md": [
+    "fb32cf7dff623131f4ddf77a1aa9fe3bafcbe614b86962c79e1963451668d1d3"
+  ],
+  ".agents/skills/opsx-workflow/references/standards/errors.md": [
+    "3c509c5d048fd838d3463920df99926c193a3f9b0e8ec7d21aa56f5a34bf94e8"
+  ],
+  ".agents/skills/opsx-workflow/references/standards/existing-project-guide.md": [
+    "91c5bb0b0dc727e6c76f4ebf7d9409ebb9d8fdeeb01d2cace968f509254a7f74"
+  ],
+  ".agents/skills/opsx-workflow/references/standards/karpathy.md": [
+    "2554c4af97d27b3d44047be54e06ac46d4de4c8bccd3d575e9b91ca8ea6680ad"
+  ],
+  ".agents/skills/opsx-workflow/references/workflow.md": [
+    "0d531fa3469c1ebebd94d26f8dd90c479a9987e355d4660c9340964fcb701b77",
+    "2f76bf78e5cfe890f8fc5e81c0231ff76aeb3e3470041c889d063a9da1a4cbd0",
+    "3d38f667e9429bb81188c4d12f03cdbf5f148d1ae1815f666dfacc907ad8442e",
+    "422ef6740bd73a9d2597782c226f23ffcea6abc842cdd9cab160c0447d67bb70",
+    "833c92e76d056410045fa2a94180170a32b41c025f36c10da029d465cecb3aba",
+    "914d848a6054e6610dc672f4b224b18fc296bd52aa1eaafaada831dca4c2f16b",
+    "947b8d4f6463c97d110b3609e1ffbcde9adfcf4ade3bc54618698edb1eff9240",
+    "b5ff916ca0402517d04294e7304f49e5f3544056ff1646b2f6cc60d30de88649",
+    "bb66a6858429243906e368827058052675908a505cb9b70eca6551341100d353",
+    "c98fcbb2fb418f666685268b151a4190f0705323007d264ecf8f1dab58317528",
+    "ca8924f12edbb0f45ed6d39c87b0f026f48637bb88de953d6d5659c946155935",
+    "d562ac4476aa23ee2b16ef07403291e31aaa849f5ab104df357cd1ea0231bfb6",
+    "eb87da8b8a070a08ba3375b5e79c2ddabf5743862462c759e2d2b3b92ad4ae09"
+  ],
+  ".agents/skills/opsx-workflow/scripts/hook-event.js": [
+    "b41ec0fccb446d172192cb005cc86746ca3ea461ee1e3fb58cf58c800854091d"
+  ],
+  ".agents/skills/opsx-workflow/scripts/init_project.py": [
+    "32f8705416cc532234770d3dc9238746389cbf52435f7518fed5e90d9c938fc7",
+    "882fa257ecd8fb43c56f7f6ceb4abc77dcfdf31a8a1be27aeced45929c45724a",
+    "b315548d466cdd16b3fea739f32887edef8022247111495f7201bc95fe041998",
+    "c22747111c2035c7b11ced7c08d903697778417758ce57e695de4e01061904d8",
+    "fbc74a174ca66a0c67bde1a9e424811fd79ec3ce8af8ac3b1ba3bc168d22b534"
+  ],
+  ".agents/skills/opsx-workflow/scripts/phase-detector.js": [
+    "9b28d89c8f9a52af3c34ca942ad4e336bffa3af0123282ed5f5d09529b792b23",
+    "d56bc0c48941c7f98e2d7887216df5dca88f79ac144f696d3e5afab5ff56d77c",
+    "f9b6d7059ebcbf2fa5435365b7ce9ac6d892e69332880deecf195e28bc2abce2"
+  ],
+  ".agents/skills/opsx-workflow/scripts/phase-guard.js": [
+    "6b850f6eed231be235721db486d3a03b5e6d81a19a8ebcc0a1affe3cdfd40726",
+    "c8cbd81c16fd3adb56440bea999d0c8f350aeee2034929b296458c70bcd2dddc"
+  ],
+  ".agents/skills/opsx-workflow/scripts/phase-reminder.js": [
+    "79c65a16b24ba1d04e0c2e6d290678620545defcfbaa3ef44ed3b9c129a9180f",
+    "8d6150776e20d103e0ac9a7d4870fc7e4274388b886349b6c1976c7efe543040"
+  ],
+  ".agents/skills/opsx-workflow/scripts/project_agreement.py": [
+    "12fb24684c6a1c6b3ea8c927a892333a637432615943c669ad865c5062db3f7d",
+    "5a82b7a747363898cfe8ca6632dd7990fcd5a27f28dfacc21a11c94d1aba864b",
+    "79d06d9ad2d9dea40a2632e4d939a6b67f7e73d07336b22b6641ff90f08d8d91",
+    "fccd0e963bcd538bbe6227b64560ebcf5ab7ce68016cc97809ed7d18876930cf"
+  ],
+  ".agents/skills/opsx-workflow/scripts/project_standards.py": [
+    "0357136ad7329004d95f916aec0624095fafc275169604e9a2aa02f0c1c05c80",
+    "1151fd9311562f898a0363dfa812597a84061ebf60b594a5835e5df9a5538281",
+    "43c25e71cc2afc6324de54364bbc0c6a84b3186a76913a39b4c8618c0b0d0b2d",
+    "6c0c7d6a8232efe1485f2326a59f2aa799b3d5198ba5a96aead208f46d155085",
+    "8626ac07dd9bd2f3c037e4d5cecf25974c215fe3393c0caeb4e1d7707b8517f3",
+    "94028f04cafce17cb7a6d8ad736092bf3d809138c3723732cef54849b9bef55c",
+    "acb409ee578b41ea8e4421e1f33a44b8a39cdd25c0a3245880df7f6776d90b31",
+    "ad90beb7a8a62ef29a5aec582bca7d01705dce17a409c4aa70354721e9f4598f",
+    "d23ee99a413b8dafa584bef5baf6c4819d4c0934c5887c2e7e8e798425615210",
+    "df2f25311b6c94fc0eab063486ee9be4411c63e52928eebd83742dff90ad16b6"
+  ],
+  ".agents/skills/opsx-workflow/scripts/render_project.py": [
+    "0bc029b72b99be9ab1894dcaa860cb9c88fca290aa7a7cae3b36f02c1c854651",
+    "11742eb69cc5d3e0df133c11cb08bc7a44ac2efe025e8425812a828de3667654",
+    "165695288872975d967940b235497277a54ebc19b3fd56d3e1cdf166818b0784",
+    "2461ef616c80afa52267cb43e8bb5b068d30f996b5f6a1809bba3ff45a905888",
+    "28c57fa318dc963a45ca091d4f2e8c033bae6b179c0bebe5d023c5267cb8cce8",
+    "4c77a05e2911157d4ffb795f794985ab5166a9caba307ba5ba32b417002e8651",
+    "613b1af1d543c59ff725422de88735d9d42457db596a73d2821453c4a5a69cff",
+    "61891130155ed2fe58fc003db18dbfc44a415b73ca49e90073e24ba8a405f873",
+    "798e54991b48e20960481ebac3bc2c50e537bd281127bcdaa3a67d34157290d4",
+    "a3e39eb24bde52fc5a25627bb32980cd29d3fafc60da2869ec84512e2b7a8fa6",
+    "ac05d1cfb9ba32cccf12f1835b848a219abc949fb9d0b890241e9285e7875796",
+    "d358a6a936b29bd59fcdefd1dac24084464c0a968887458593391fc3e960dc9e",
+    "e4571cd07719a39cad2751ddccdc2e4f2dcd89d3b5f7be7a45ad6c1b96997859",
+    "fe559ec9f0417437d19ff275de0f904e72c732a4be367039180c556d649674ec"
+  ],
+  ".agents/skills/opsx-workflow/scripts/stack_rules.py": [
+    "18793e9c46a8371da7b13cc1ee7f6a0fdc20b6f05aaf6c782955514f006d1d16",
+    "506cd71d2b6217bbc45a295a60f5936ae4f0b2ecf07397f2c204fb0475b2ed05",
+    "6070cc122990483d1ca80dbdd06d9c2068e804a566d7d5b6a0adc63fec62c610",
+    "6266fa09084dcd5f4b91079a8ba0150bf5433bf0655d1c3aa953d4560afd53b5",
+    "67d72ad33eadfec37c7cd5ab31f4323c46d950a0198630531566cd7636ca0182",
+    "89f8589621ac504c7067e4025e994bb11ea9e4e47f710d6825f395dfd23ec45c"
+  ],
+  ".agents/skills/opsx-workflow/scripts/startup-check.js": [
+    "92c7d97e1afcf15e303593b7cfed5a99b44eba82a172e8892f92dee562341464"
+  ],
+  "templates/claude-project-skill.md": [
+    "219463c1463c87529be95bbc9c13a8d46aad0a40cb6f748de0557b531213bef8",
+    "66978503564cded1f37c13fb54e626f63c2d669eda984ba264277edf29a0389c"
+  ]
+}
